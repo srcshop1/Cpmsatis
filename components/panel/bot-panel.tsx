@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { Spinner } from "@/components/ui/spinner";
+import { RichEditor, htmlToPlain } from "@/components/rich-text/rich-editor";
 import { CheckIcon, TrashIcon, UsersIcon } from "@/components/icons";
 
 /* ------------------------------------------------------------------ */
@@ -48,6 +49,15 @@ type SurveyReport = {
   results_sent: boolean;
   targets: number;
   voters: Voter[];
+};
+
+type CampaignRow = {
+  broadcast: string;
+  kind: string;
+  title: string;
+  body: string;
+  recipients: number;
+  created_at: string;
 };
 
 type GiftRow = {
@@ -278,7 +288,7 @@ function DmComposer({
   async function send() {
     clear();
     setLocalError(null);
-    if (!body.trim()) {
+    if (htmlToPlain(body).length === 0) {
       setLocalError("Mesaj yazmalısın.");
       return;
     }
@@ -397,15 +407,15 @@ function DmComposer({
         maxLength={120}
         placeholder="Başlık (örn. Yeni özellik: Drop Gift)"
       />
-      <textarea
-        className="field mt-2 resize-y text-[0.82rem] leading-relaxed"
-        value={body}
-        onChange={(event) => setBody(event.target.value)}
-        rows={6}
-        maxLength={3500}
-        placeholder={"Mesaj metni…\n\nSatır atlayabilir, emoji kullanabilirsin."}
-      />
-      <p className="mt-1 text-right text-[0.6rem] text-muted-2">{body.length}/3500</p>
+      <div className="mt-2">
+        <RichEditor
+          value={body}
+          onChange={setBody}
+          placeholder="Mesaj metni… Kalın/italik, renk ve boyut araçlarını kullanabilirsin."
+          minHeightClass="min-h-32"
+        />
+      </div>
+      <p className="mt-1 text-right text-[0.6rem] text-muted-2">{htmlToPlain(body).length}/3500</p>
 
       <div className="mt-2 flex items-center gap-2">
         <label className="btn btn-ghost h-9 cursor-pointer px-3 text-[0.72rem]">
@@ -469,14 +479,14 @@ function SentList({
   setNotice: (value: string | null) => void;
   setError: (value: string | null) => void;
 }) {
-  const [rows, setRows] = useState<BotMessageRow[]>([]);
+  const [rows, setRows] = useState<CampaignRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [deleting, setDeleting] = useState(false);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const data = await call<BotMessageRow[]>("bot_dm_list", { p_limit: 200 });
+    const data = await call<CampaignRow[]>("bot_campaigns_list");
     setRows(data ?? []);
     setLoading(false);
   }, [call]);
@@ -485,14 +495,17 @@ function SentList({
     void load();
   }, [load]);
 
-  async function remove() {
-    if (selected.length === 0) return;
-    setDeleting(true);
-    const count = await call<number>("bot_delete_messages", { p_ids: selected });
-    setDeleting(false);
-    if (count === null) return;
-    setNotice(`${count} bot mesajı silindi.`);
-    setSelected([]);
+  async function remove(key: string) {
+    if (!client) return;
+    setDeleting(key);
+    const { error: rpcError } = await client.rpc("bot_delete_broadcast", { p_key: key });
+    setDeleting(null);
+    setConfirmKey(null);
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
+    }
+    setNotice("Gönderim herkesten kaldırıldı.");
     void load();
   }
 
@@ -500,9 +513,9 @@ function SentList({
     <div className="mt-3 card p-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-bold">Gönderilen Bot Mesajları</h3>
-          <p className="mt-0.5 text-[0.68rem] text-muted-2">
-            DM, anket ve hediye mesajlarını seçip silebilirsin.
+          <h3 className="text-sm font-bold">Gönderilenler</h3>
+          <p className="mt-0.5 text-[0.68rem] leading-relaxed text-muted-2">
+            Her gönderim tek satırda görünür. Silince mesaj <b>herkesten</b> kalkar.
           </p>
         </div>
         <button type="button" onClick={() => void load()} className="btn btn-ghost h-8 px-2.5 text-[0.68rem]">
@@ -513,68 +526,62 @@ function SentList({
       {loading ? (
         <p className="py-8 text-center text-xs text-muted-2">Yükleniyor…</p>
       ) : rows.length === 0 ? (
-        <p className="py-8 text-center text-xs text-muted-2">Henüz bot mesajı yok.</p>
+        <p className="py-8 text-center text-xs text-muted-2">Henüz gönderim yok.</p>
       ) : (
-        <>
-          <div className="mt-2 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() =>
-                setSelected((prev) => (prev.length === rows.length ? [] : rows.map((row) => row.id)))
-              }
-              className="text-[0.68rem] font-semibold text-accent"
-            >
-              {selected.length === rows.length ? "Seçimi kaldır" : "Tümünü seç"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void remove()}
-              disabled={selected.length === 0 || deleting}
-              className="flex items-center gap-1 rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1 text-[0.68rem] font-semibold text-[#ffb3bb] disabled:opacity-40"
-            >
-              {deleting ? <Spinner /> : <TrashIcon width={12} height={12} />} Seçilenleri sil (
-              {selected.length})
-            </button>
-          </div>
-
-          <div className="mt-2 space-y-1.5">
-            {rows.map((row) => {
-              const checked = selected.includes(row.id);
-              const meta = row.meta ?? {};
-              const title = typeof meta.title === "string" ? meta.title : "";
-              return (
-                <label
-                  key={row.id}
-                  className={`flex cursor-pointer items-start gap-2 rounded-xl border px-2.5 py-2 transition ${
-                    checked ? "border-accent/50 bg-accent/8" : "border-line bg-white/3"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() =>
-                      setSelected((prev) =>
-                        prev.includes(row.id) ? prev.filter((id) => id !== row.id) : [...prev, row.id],
-                      )
-                    }
-                    className="mt-0.5 accent-[#f97316]"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full bg-white/8 px-1.5 py-0.5 text-[0.58rem] font-bold text-muted">
-                        {KIND_LABELS[row.kind] ?? row.kind}
-                      </span>
-                      <span className="text-[0.68rem] text-accent">@{row.target_username}</span>
-                      <span className="text-[0.6rem] text-muted-2">{formatDate(row.created_at)}</span>
-                    </span>
-                    {title && <span className="mt-0.5 block truncate text-[0.76rem] font-semibold">{title}</span>}
-                    <span className="mt-0.5 block line-clamp-2 text-[0.7rem] text-muted-2">{row.body}</span>
+        <div className="mt-2 space-y-1.5">
+          {rows.map((row) => {
+            const confirming = confirmKey === row.broadcast;
+            const busyRow = deleting === row.broadcast;
+            return (
+              <div key={row.broadcast} className="rounded-xl border border-line bg-white/3 p-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full bg-white/8 px-1.5 py-0.5 text-[0.58rem] font-bold text-muted">
+                    {KIND_LABELS[row.kind] ?? row.kind}
                   </span>
-                </label>
-              );
-            })}
-          </div>
-        </>
+                  <span className="text-[0.6rem] text-muted-2">{formatDate(row.created_at)}</span>
+                  <span className="text-[0.62rem] font-semibold text-accent">
+                    {row.recipients} kişiye
+                  </span>
+                </div>
+                {row.title && (
+                  <p className="mt-1 truncate text-[0.78rem] font-semibold">{row.title}</p>
+                )}
+                <p className="mt-0.5 line-clamp-2 text-[0.7rem] text-muted-2">{row.body}</p>
+
+                <div className="mt-1.5 flex items-center justify-end gap-1.5">
+                  {confirming ? (
+                    <>
+                      <span className="text-[0.64rem] text-muted">Emin misin?</span>
+                      <button
+                        type="button"
+                        onClick={() => void remove(row.broadcast)}
+                        disabled={busyRow}
+                        className="rounded-md border border-danger/50 bg-danger/15 px-2 py-0.5 text-[0.62rem] font-semibold text-[#ffb3bb]"
+                      >
+                        {busyRow ? <Spinner /> : "Evet, herkesten kaldır"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmKey(null)}
+                        className="rounded-md border border-line bg-white/4 px-2 py-0.5 text-[0.62rem] text-muted"
+                      >
+                        Vazgeç
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmKey(row.broadcast)}
+                      className="flex items-center gap-1 rounded-md border border-danger/40 bg-danger/10 px-2 py-0.5 text-[0.62rem] font-semibold text-[#ffb3bb]"
+                    >
+                      <TrashIcon width={11} height={11} /> Herkesten kaldır
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );
@@ -695,14 +702,14 @@ function SurveyPanel({
           maxLength={120}
           placeholder="Anket başlığı"
         />
-        <textarea
-          className="field mt-2 resize-y text-[0.82rem] leading-relaxed"
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          rows={3}
-          maxLength={1000}
-          placeholder="Anket açıklaması (istersen boş bırak)"
-        />
+        <div className="mt-2">
+          <RichEditor
+            value={body}
+            onChange={setBody}
+            placeholder="Anket açıklaması (istersen boş bırak)"
+            minHeightClass="min-h-24"
+          />
+        </div>
 
         <div className="mt-3">
           <p className="text-[0.7rem] font-semibold text-muted">Seçenekler (2–6)</p>
@@ -1139,14 +1146,14 @@ function GiftPanel({
           maxLength={120}
           placeholder="Başlık (örn. Hafta sonu sürprizi)"
         />
-        <textarea
-          className="field mt-2 resize-y text-[0.82rem] leading-relaxed"
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          rows={3}
-          maxLength={800}
-          placeholder="Açıklama…"
-        />
+        <div className="mt-2">
+          <RichEditor
+            value={body}
+            onChange={setBody}
+            placeholder="Açıklama…"
+            minHeightClass="min-h-24"
+          />
+        </div>
 
         <p className="mt-3 text-[0.7rem] font-semibold text-muted">Ödüller</p>
         <div className="mt-1.5 flex flex-wrap gap-1.5">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { RichContent } from "@/components/rich-text/rich-editor";
 
 export type BotCardMessage = {
   id: string;
@@ -167,9 +168,13 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
               loading="lazy"
             />
           ) : null}
-          <p className="mt-1.5 whitespace-pre-line text-[0.8rem] leading-relaxed text-muted">
-            {message.body}
-          </p>
+          {str(meta.html) ? (
+            <RichContent html={str(meta.html)} className="mt-1.5 text-[0.8rem] leading-relaxed text-muted" />
+          ) : (
+            <p className="mt-1.5 whitespace-pre-line text-[0.8rem] leading-relaxed text-muted">
+              {message.body}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -191,7 +196,9 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
             📊 Anket
           </p>
           <p className="mt-1 text-[0.92rem] font-extrabold leading-snug">{str(meta.title) || "Anket"}</p>
-          {str(meta.body) ? (
+          {str(meta.html) ? (
+            <RichContent html={str(meta.html)} className="mt-1 text-[0.76rem] leading-relaxed text-muted" />
+          ) : str(meta.body) ? (
             <p className="mt-1 whitespace-pre-line text-[0.76rem] leading-relaxed text-muted">
               {str(meta.body)}
             </p>
@@ -325,9 +332,16 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
             <p className="text-[0.9rem] font-extrabold leading-snug text-[#fde68a]">
               {gift?.title ?? str(meta.title)}
             </p>
-            <p className="mt-1 whitespace-pre-line text-[0.78rem] leading-relaxed text-[#f5e6c8]">
-              {gift?.body || message.body}
-            </p>
+            {str(meta.html) ? (
+              <RichContent
+                html={str(meta.html)}
+                className="mt-1 text-[0.78rem] leading-relaxed text-[#f5e6c8]"
+              />
+            ) : (
+              <p className="mt-1 whitespace-pre-line text-[0.78rem] leading-relaxed text-[#f5e6c8]">
+                {gift?.body || message.body}
+              </p>
+            )}
 
             {chips.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1">

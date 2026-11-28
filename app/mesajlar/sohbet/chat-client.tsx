@@ -171,7 +171,11 @@ export function ChatClient() {
 
         const otherId = row.user_a === user.id ? row.user_b : row.user_a;
         const profiles = await loadProfileMini(supabase, [otherId]);
-        if (!cancelled) setOther(profiles.get(otherId) ?? null);
+        const found = profiles.get(otherId) ?? null;
+        if (!cancelled) {
+          setOther(found);
+          if (found?.is_bot) setReplyTo(null);
+        }
 
         const { data: tagRows } = await supabase
           .from("user_tags")
@@ -654,12 +658,14 @@ export function ChatClient() {
                   .map((tag) => (
                     <TagBadge key={tag} tag={tag} small />
                   ))}
-                <span className="text-[0.65rem] text-muted-2">
-                  {other?.sales_count ?? 0} işlem
-                  {(other?.review_count ?? 0) > 0 && other?.rating
-                    ? ` · ${Number(other.rating).toFixed(1)} ★`
-                    : ""}
-                </span>
+                {!isBot && (
+                  <span className="text-[0.65rem] text-muted-2">
+                    {other?.sales_count ?? 0} işlem
+                    {(other?.review_count ?? 0) > 0 && other?.rating
+                      ? ` · ${Number(other.rating).toFixed(1)} ★`
+                      : ""}
+                  </span>
+                )}
               </div>
             </div>
             <ChevronRightIcon width={15} height={15} className="shrink-0 text-muted-2" />
@@ -684,13 +690,15 @@ export function ChatClient() {
                   aria-label="Kapat"
                 />
                 <div className="animate-pop absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-xl border border-line bg-surface shadow-2xl">
-                  <button
-                    type="button"
-                    onClick={toggleBlock}
-                    className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-text hover:bg-white/5"
-                  >
-                    <ShieldIcon width={15} height={15} /> {blocked ? "Engeli kaldır" : "Kişiyi engelle"}
-                  </button>
+                  {!isBot && (
+                    <button
+                      type="button"
+                      onClick={toggleBlock}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-text hover:bg-white/5"
+                    >
+                      <ShieldIcon width={15} height={15} /> {blocked ? "Engeli kaldır" : "Kişiyi engelle"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setConfirmClear(true)}
@@ -710,17 +718,19 @@ export function ChatClient() {
                       <TrashIcon width={15} height={15} /> Tüm mesajları temizle
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setReportOpen(true);
-                      setReportDone(false);
-                    }}
-                    className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-[#ffb3bb] hover:bg-danger/10"
-                  >
-                    <FlagIcon width={15} height={15} /> Bildir
-                  </button>
+                  {!isBot && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setReportOpen(true);
+                        setReportDone(false);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-[#ffb3bb] hover:bg-danger/10"
+                    >
+                      <FlagIcon width={15} height={15} /> Bildir
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -776,6 +786,7 @@ export function ChatClient() {
                 id={`msg-${message.id}`}
                 className={`flex ${mine ? "justify-end" : "justify-start"}`}
                 onTouchStart={(event) => {
+                  if (isBot) return;
                   touchStart.current = { id: message.id, x: event.touches[0].clientX };
                   if (longPress.current.timer) window.clearTimeout(longPress.current.timer);
                   longPress.current.id = message.id;
@@ -785,6 +796,7 @@ export function ChatClient() {
                   }, 520);
                 }}
                 onTouchMove={(event) => {
+                  if (isBot) return;
                   const start = touchStart.current;
                   if (!start || start.id !== message.id) return;
                   const dx = event.touches[0].clientX - start.x;
@@ -800,6 +812,7 @@ export function ChatClient() {
                   }
                 }}
                 onTouchEnd={() => {
+                  if (isBot) return;
                   if (longPress.current.timer) {
                     window.clearTimeout(longPress.current.timer);
                     longPress.current.timer = null;
@@ -1231,16 +1244,18 @@ export function ChatClient() {
               >
                 Kopyala
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setReplyTo(copyMessage);
-                  setCopyMessage(null);
-                }}
-                className="btn h-10 border border-line bg-white/4 text-sm text-muted"
-              >
-                Alıntıla
-              </button>
+              {!isBot && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyTo(copyMessage);
+                    setCopyMessage(null);
+                  }}
+                  className="btn h-10 border border-line bg-white/4 text-sm text-muted"
+                >
+                  Alıntıla
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setCopyMessage(null)}
@@ -1281,16 +1296,18 @@ export function ChatClient() {
               >
                 Kopyala
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setReplyTo(copyMessage);
-                  setCopyMessage(null);
-                }}
-                className="btn h-10 border border-line bg-white/4 text-sm text-muted"
-              >
-                Alıntıla
-              </button>
+              {!isBot && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyTo(copyMessage);
+                    setCopyMessage(null);
+                  }}
+                  className="btn h-10 border border-line bg-white/4 text-sm text-muted"
+                >
+                  Alıntıla
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setCopyMessage(null)}
