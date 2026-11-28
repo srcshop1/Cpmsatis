@@ -4052,8 +4052,9 @@ returns text language sql immutable as $$
         '>'
       ),
       E' \n\t\r'
-    )
-  ) || ''
+    ),
+    ''
+  )
 $$;
 
 -- ---------- 2) DM: kampanya kimliği + HTML ----------
