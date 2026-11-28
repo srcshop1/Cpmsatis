@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { BOT_ID } from "@/lib/bot";
 import { FramedAvatar } from "@/components/user-badge";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -35,6 +36,8 @@ export default function MessagesPage() {
 
     const load = async () => {
       await supabase.rpc("bot_ensure_conversation");
+      const pinResult = await supabase.rpc("bot_pin_get");
+      const botPinned = pinResult.data === true;
       const rows = await loadConversations(supabase, user.id);
       if (cancelled) return;
 
@@ -57,8 +60,16 @@ export default function MessagesPage() {
       }
 
       if (cancelled) return;
+      const ordered = botPinned
+        ? [...rows].sort((a, b) => {
+            const aBot = a.user_a === BOT_ID || a.user_b === BOT_ID;
+            const bBot = b.user_a === BOT_ID || b.user_b === BOT_ID;
+            if (aBot === bBot) return 0;
+            return aBot ? -1 : 1;
+          })
+        : rows;
       setConversations(
-        rows
+        ordered
           .filter((row) => {
             if (!row.cleared_at) return true;
             const preview = previews.get(row.id);

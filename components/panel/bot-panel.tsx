@@ -59,6 +59,7 @@ type CampaignRow = {
   title: string;
   body: string;
   recipients: number;
+  reads: number;
   created_at: string;
 };
 
@@ -271,6 +272,10 @@ function DmComposer({
   const [body, setBody] = useState("");
   const [image, setImage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [buttonLabel, setButtonLabel] = useState("");
+  const [buttonUrl, setButtonUrl] = useState("");
+  const [buttonColor, setButtonColor] = useState("#f97316");
+  const [scheduleAt, setScheduleAt] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
 
   async function search() {
@@ -296,8 +301,14 @@ function DmComposer({
   async function send() {
     clear();
     setLocalError(null);
-    if (htmlToPlain(body).length === 0) {
-      setLocalError("Mesaj yazmalısın.");
+    const hasText = htmlToPlain(body).length > 0;
+    const hasButton = buttonLabel.trim().length > 0 && buttonUrl.trim().length > 0;
+    if (!hasText && !hasButton) {
+      setLocalError("Mesaj ya da buton yazmalısın.");
+      return;
+    }
+    if (buttonLabel.trim().length > 0 && buttonUrl.trim().length === 0) {
+      setLocalError("Butona bir bağlantı adresi gir.");
       return;
     }
     if (scope === "tags" && tags.length === 0) {
@@ -316,13 +327,22 @@ function DmComposer({
       p_title: title,
       p_body: body,
       p_image: image ?? "",
+      p_button: hasButton
+        ? { label: buttonLabel.trim(), url: buttonUrl.trim(), color: buttonColor }
+        : null,
+      p_schedule_at: scheduleAt ? new Date(scheduleAt).toISOString() : null,
     });
     setBusy(null);
     if (count === null) return;
-    setNotice(`${count} kişiye bot mesajı gönderildi.`);
+    setNotice(
+      count === -1 ? "Gönderim zamanlandı." : `${count} kişiye bot mesajı gönderildi.`,
+    );
     setTitle("");
     setBody("");
     setImage(null);
+    setButtonLabel("");
+    setButtonUrl("");
+    setScheduleAt("");
     setPicked(null);
     setHits([]);
     setQuery("");
@@ -458,6 +478,86 @@ function DmComposer({
         )}
       </div>
 
+      <details className="mt-2 rounded-xl border border-line bg-white/3">
+        <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 text-[0.72rem] font-semibold text-muted">
+          <span>
+            Butonlu link{" "}
+            <span className="text-[0.62rem] font-normal text-muted-2">
+              ({buttonLabel.trim() ? "açık" : "isteğe bağlı"})
+            </span>
+          </span>
+          <span className="text-[0.7rem] text-muted-2">▾</span>
+        </summary>
+        <div className="space-y-2 border-t border-line px-2.5 py-2.5">
+          <input
+            className="field h-9 text-[0.78rem]"
+            value={buttonLabel}
+            onChange={(event) => setButtonLabel(event.target.value)}
+            maxLength={40}
+            placeholder="Buton yazısı (örn. İlan Ver)"
+          />
+          <input
+            className="field h-9 text-[0.78rem]"
+            value={buttonUrl}
+            onChange={(event) => setButtonUrl(event.target.value)}
+            maxLength={300}
+            placeholder="Bağlantı (https://… veya /ilanlar)"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[0.62rem] text-muted-2">Renk:</span>
+            {["#f97316", "#8b5cf6", "#22c55e", "#3b82f6", "#ef4444", "#0ea5e9"].map((color) => (
+              <button
+                key={color}
+                type="button"
+                onClick={() => setButtonColor(color)}
+                aria-label={`Buton rengi ${color}`}
+                className={`h-6 w-6 rounded-full border-2 ${
+                  buttonColor === color ? "border-white" : "border-transparent"
+                }`}
+                style={{ backgroundColor: color }}
+              />
+            ))}
+          </div>
+          {buttonLabel.trim() !== "" && (
+            <p
+              className="rounded-lg px-3 py-2 text-center text-[0.75rem] font-extrabold text-white"
+              style={{ backgroundColor: buttonColor }}
+            >
+              {buttonLabel}
+            </p>
+          )}
+        </div>
+      </details>
+
+      <details className="mt-2 rounded-xl border border-line bg-white/3">
+        <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 text-[0.72rem] font-semibold text-muted">
+          <span>
+            İleri tarih{" "}
+            <span className="text-[0.62rem] font-normal text-muted-2">
+              ({scheduleAt ? "zamanlandı" : "hemen gönder"})
+            </span>
+          </span>
+          <span className="text-[0.7rem] text-muted-2">▾</span>
+        </summary>
+        <div className="border-t border-line px-2.5 py-2.5">
+          <input
+            type="datetime-local"
+            className="field h-9 text-[0.78rem]"
+            value={scheduleAt}
+            onChange={(event) => setScheduleAt(event.target.value)}
+          />
+          {scheduleAt && (
+            <button
+              type="button"
+              onClick={() => setScheduleAt("")}
+              className="mt-1 text-[0.66rem] text-danger"
+            >
+              Zamanlamayı kaldır
+            </button>
+          )}
+        </div>
+      </details>
+
       {localError && <p className="mt-2 text-[0.7rem] text-danger">{localError}</p>}
 
       <button
@@ -550,6 +650,9 @@ function SentList({
                   <span className="text-[0.62rem] font-semibold text-accent">
                     {row.recipients} kişiye
                   </span>
+                  <span className="text-[0.62rem] text-muted-2">
+                    {row.reads ?? 0} okundu
+                  </span>
                 </div>
                 {row.title && (
                   <p className="mt-1 truncate text-[0.78rem] font-semibold">{row.title}</p>
@@ -618,7 +721,9 @@ function SurveyPanel({
   const [body, setBody] = useState("");
   const [options, setOptions] = useState<string[]>(["", ""]);
   const [images, setImages] = useState<string[]>([]);
-  const [minutes, setMinutes] = useState(1440);
+  const [durationValue, setDurationValue] = useState(24);
+  const [durationUnit, setDurationUnit] = useState<"hour" | "day">("hour");
+  const [scheduleAt, setScheduleAt] = useState("");
   const [allUsers, setAllUsers] = useState(true);
   const [tags, setTags] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -652,6 +757,10 @@ function SurveyPanel({
     if (clean.length > 6) return setLocalError("En fazla 6 seçenek girebilirsin.");
     if (!allUsers && tags.length === 0) return setLocalError("Tag seçmelisin.");
 
+    const minutes = Math.max(
+      5,
+      Math.min(20160, Math.round(durationValue) * (durationUnit === "day" ? 1440 : 60)),
+    );
     setBusy("survey");
     const id = await call<string>("bot_survey_create", {
       p_title: title.trim(),
@@ -660,10 +769,16 @@ function SurveyPanel({
       p_options: clean,
       p_minutes: minutes,
       p_tags: allUsers ? [] : tags,
+      p_schedule_at: scheduleAt ? new Date(scheduleAt).toISOString() : null,
     });
     setBusy(null);
     if (!id) return;
-    setNotice("Anket oluşturuldu ve seçilen kişilere gönderildi.");
+    setNotice(
+      id === "00000000-0000-0000-0000-000000000001"
+        ? "Anket zamanlandı."
+        : "Anket oluşturuldu ve seçilen kişilere gönderildi.",
+    );
+    setScheduleAt("");
     setTitle("");
     setBody("");
     setOptions(["", ""]);
@@ -795,20 +910,29 @@ function SurveyPanel({
         </div>
 
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <label className="text-[0.7rem] font-semibold text-muted">
+          <div className="text-[0.7rem] font-semibold text-muted">
             Süre
-            <select
-              className="field mt-1 h-9 text-[0.78rem]"
-              value={minutes}
-              onChange={(event) => setMinutes(Number(event.target.value))}
-            >
-              {DURATIONS.map((duration) => (
-                <option key={duration.minutes} value={duration.minutes}>
-                  {duration.label}
-                </option>
-              ))}
-            </select>
-          </label>
+            <div className="mt-1 flex gap-1.5">
+              <input
+                type="number"
+                min={1}
+                max={336}
+                value={durationValue}
+                onChange={(event) => setDurationValue(Number(event.target.value) || 1)}
+                className="field h-9 w-20 text-[0.78rem]"
+                aria-label="Anket süresi"
+              />
+              <select
+                className="field h-9 flex-1 text-[0.78rem]"
+                value={durationUnit}
+                onChange={(event) => setDurationUnit(event.target.value as "hour" | "day")}
+                aria-label="Süre birimi"
+              >
+                <option value="hour">saat</option>
+                <option value="day">gün</option>
+              </select>
+            </div>
+          </div>
           <div className="text-[0.7rem] font-semibold text-muted">
             Kime
             <div className="mt-1 flex gap-1.5">
@@ -852,6 +976,35 @@ function SurveyPanel({
             ))}
           </div>
         )}
+
+        <details className="mt-2 rounded-xl border border-line bg-white/3">
+          <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 text-[0.72rem] font-semibold text-muted">
+            <span>
+              İleri tarih{" "}
+              <span className="text-[0.62rem] font-normal text-muted-2">
+                ({scheduleAt ? "zamanlandı" : "hemen gönder"})
+              </span>
+            </span>
+            <span className="text-[0.7rem] text-muted-2">▾</span>
+          </summary>
+          <div className="border-t border-line px-2.5 py-2.5">
+            <input
+              type="datetime-local"
+              className="field h-9 text-[0.78rem]"
+              value={scheduleAt}
+              onChange={(event) => setScheduleAt(event.target.value)}
+            />
+            {scheduleAt && (
+              <button
+                type="button"
+                onClick={() => setScheduleAt("")}
+                className="mt-1 text-[0.66rem] text-danger"
+              >
+                Zamanlamayı kaldır
+              </button>
+            )}
+          </div>
+        </details>
 
         {localError && <p className="mt-2 text-[0.7rem] text-danger">{localError}</p>}
 
@@ -1091,9 +1244,14 @@ function GiftPanel({
   const [frames, setFrames] = useState<string[]>([]);
   const [image, setImage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [scheduleAt, setScheduleAt] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [list, setList] = useState<GiftRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [openWinners, setOpenWinners] = useState<string | null>(null);
+  const [winnerRows, setWinnerRows] = useState<
+    Record<string, { username: string; won: boolean; at: string }[]>
+  >({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1122,10 +1280,16 @@ function GiftPanel({
       p_winners: winners,
       p_reward: { ...reward, frames },
       p_image: image ?? "",
+      p_schedule_at: scheduleAt ? new Date(scheduleAt).toISOString() : null,
     });
     setBusy(null);
     if (!id) return;
-    setNotice("Drop Gift herkese gönderildi.");
+    setNotice(
+      id === "00000000-0000-0000-0000-000000000001"
+        ? "Drop Gift zamanlandı."
+        : "Drop Gift herkese gönderildi.",
+    );
+    setScheduleAt("");
     setTitle("");
     setBody("");
     setWinners(1);
@@ -1133,6 +1297,19 @@ function GiftPanel({
     setFrames([]);
     setImage(null);
     void load();
+  }
+
+  async function toggleWinners(id: string) {
+    if (openWinners === id) {
+      setOpenWinners(null);
+      return;
+    }
+    setOpenWinners(id);
+    if (winnerRows[id]) return;
+    const rows = await call<{ username: string; won: boolean; at: string }[]>("bot_gift_winners", {
+      p_gift: id,
+    });
+    setWinnerRows((prev) => ({ ...prev, [id]: rows ?? [] }));
   }
 
   async function remove(id: string) {
@@ -1273,6 +1450,35 @@ function GiftPanel({
           />
         </label>
 
+        <details className="mt-2 rounded-xl border border-line bg-white/3">
+          <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 text-[0.72rem] font-semibold text-muted">
+            <span>
+              İleri tarih{" "}
+              <span className="text-[0.62rem] font-normal text-muted-2">
+                ({scheduleAt ? "zamanlandı" : "hemen gönder"})
+              </span>
+            </span>
+            <span className="text-[0.7rem] text-muted-2">▾</span>
+          </summary>
+          <div className="border-t border-line px-2.5 py-2.5">
+            <input
+              type="datetime-local"
+              className="field h-9 text-[0.78rem]"
+              value={scheduleAt}
+              onChange={(event) => setScheduleAt(event.target.value)}
+            />
+            {scheduleAt && (
+              <button
+                type="button"
+                onClick={() => setScheduleAt("")}
+                className="mt-1 text-[0.66rem] text-danger"
+              >
+                Zamanlamayı kaldır
+              </button>
+            )}
+          </div>
+        </details>
+
         {localError && <p className="mt-2 text-[0.7rem] text-danger">{localError}</p>}
 
         <button
@@ -1309,10 +1515,14 @@ function GiftPanel({
                 <p className="mt-0.5 text-[0.64rem] text-muted-2">
                   {item.claims}/{item.winners} kazanan · {formatDate(item.created_at)}
                 </p>
-                <div className="mt-1.5 flex items-center justify-between">
-                  <span className="flex items-center gap-1 text-[0.62rem] text-muted-2">
-                    <UsersIcon width={11} height={11} /> {item.claims} kişi yakaladı
-                  </span>
+                <div className="mt-1.5 flex items-center justify-between gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void toggleWinners(item.id)}
+                    className="flex items-center gap-1 rounded-md border border-line bg-white/4 px-2 py-0.5 text-[0.62rem] font-semibold text-muted"
+                  >
+                    <UsersIcon width={11} height={11} /> Kazananlar ({item.claims})
+                  </button>
                   <button
                     type="button"
                     onClick={() => void remove(item.id)}
@@ -1321,6 +1531,28 @@ function GiftPanel({
                     Sil
                   </button>
                 </div>
+
+                {openWinners === item.id && (
+                  <div className="mt-1.5 rounded-lg border border-line bg-black/20 p-2">
+                    {(winnerRows[item.id] ?? []).length === 0 ? (
+                      <p className="text-[0.64rem] text-muted-2">Henüz yakalayan yok.</p>
+                    ) : (
+                      <div className="max-h-40 space-y-1 overflow-y-auto">
+                        {(winnerRows[item.id] ?? []).map((winner, index) => (
+                          <div
+                            key={`${winner.username}-${index}`}
+                            className="flex items-center justify-between text-[0.66rem]"
+                          >
+                            <span className="text-muted">@{winner.username}</span>
+                            <span className={winner.won ? "text-mint" : "text-muted-2"}>
+                              {winner.won ? "kazandı" : "geç kaldı"} · {formatDate(winner.at)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1358,6 +1590,29 @@ function BotProfilePanel({
   const [bio, setBio] = useState("");
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [pinBusy, setPinBusy] = useState(false);
+
+  useEffect(() => {
+    if (!client) return;
+    void client.rpc("bot_pin_get").then(({ data }) => {
+      setPinned(data === true);
+    });
+  }, [client]);
+
+  async function togglePin() {
+    if (!client) return;
+    setPinBusy(true);
+    const next = !pinned;
+    const { error: rpcError } = await client.rpc("bot_pin_set", { p_pinned: next });
+    setPinBusy(false);
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
+    }
+    setPinned(next);
+    setNotice(next ? "Bot sohbet listesinin en üstüne sabitlendi." : "Sabitleme kaldırıldı.");
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -1489,6 +1744,33 @@ function BotProfilePanel({
       >
         {saving ? <Spinner /> : "Bot Profilini Kaydet"}
       </button>
+
+      <div className="mt-3 rounded-xl border border-line bg-white/3 p-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[0.76rem] font-semibold">Botu en üste sabitle</p>
+            <p className="mt-0.5 text-[0.64rem] leading-relaxed text-muted-2">
+              Açıkken herkesin Mesajlar listesinde Lumi Bot ilk sırada durur. Kapalıyken normal
+              sıralama (son mesaja göre) uygulanır.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void togglePin()}
+            disabled={pinBusy}
+            aria-pressed={pinned}
+            className={`relative h-7 w-12 shrink-0 rounded-full transition ${
+              pinned ? "bg-accent" : "bg-white/12"
+            }`}
+          >
+            <span
+              className={`absolute top-1 h-5 w-5 rounded-full bg-white transition ${
+                pinned ? "left-6" : "left-1"
+              }`}
+            />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
