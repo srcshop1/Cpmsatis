@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { StaffBadge, TagBadge, VerifiedBadge } from "@/components/user-badge";
 import { Price } from "@/components/price";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { sortTags } from "@/lib/badges";
+import { visibleTags } from "@/lib/badges";
 import { deleteAccountAsStaff, deleteReviewAsStaff } from "@/lib/admin";
 import { findFrame } from "@/lib/frames";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -333,7 +333,7 @@ export function MemberDetail({
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
                 <span className="truncate">@{profile.username}</span>
                 {profile.verified_seller && <VerifiedBadge small />}
-                {sortTags(detail.tags.filter((tag) => tag === "vip" || tag === "premium")).map(
+                {visibleTags(detail.tags).map(
                   (tag) => (
                     <TagBadge key={tag} tag={tag} small />
                   ),

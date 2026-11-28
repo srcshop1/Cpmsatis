@@ -26,7 +26,7 @@ import {
 import { ListingCard } from "@/components/listing-card";
 import { Price } from "@/components/price";
 import { ImageViewer } from "@/components/image-viewer";
-import { sortTags } from "@/lib/badges";
+import { visibleTags } from "@/lib/badges";
 import { formatPriceLabel } from "@/lib/catalog";
 import {
   LISTING_LIFETIME_DAYS,
@@ -692,7 +692,7 @@ export function ListingDetailClient() {
 
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   {seller?.verified_seller && <VerifiedBadge small />}
-                  {sortTags(sellerTags.filter((tag) => tag === "vip" || tag === "premium")).map((tag) => (
+                  {visibleTags(sellerTags).map((tag) => (
                     <TagBadge key={tag} tag={tag} small />
                   ))}
                   {seller?.staff_tag && <StaffBadge tag={seller.staff_tag} small />}
