@@ -817,11 +817,16 @@ grant execute on function public.bot_gift_delete(uuid) to authenticated;
 notify pgrst, 'reload schema';
 
 -- =====================================================================
---  LUMI BOT — GÜNCELLEME 2 (zengin metin + kampanya)
+--  LUMI BOT — GÜNCELLEME 2
 --  - Zengin metin (HTML) desteği
 --  - DM mesajlarını "kampanya" olarak gruplama ve herkesten silme
 --  Supabase > SQL Editor'e yapıştırıp bir kez çalıştır (tekrar çalıştırılabilir).
 -- =====================================================================
+
+-- ---------- 0) Çerçeve kısıtı: tüm çerçeve slug'ları ----------
+alter table public.user_frames drop constraint if exists user_frames_frame_check;
+alter table public.user_frames add constraint user_frames_frame_check
+  check (frame ~ '^[a-z0-9_]{2,40}$');
 
 -- ---------- 1) HTML -> düz metin ----------
 create or replace function public.bot_strip_html(p_html text)
@@ -973,11 +978,13 @@ end; $$;
 grant execute on function public.bot_survey_create(text, text, text[], text[], integer, text[]) to authenticated;
 
 -- ---------- 4) Drop Gift: HTML açıklama ----------
+drop function if exists public.bot_gift_create(text, text, integer, jsonb);
 create or replace function public.bot_gift_create(
   p_title text,
   p_body text,
   p_winners integer,
-  p_reward jsonb
+  p_reward jsonb,
+  p_image text
 ) returns uuid language plpgsql security definer set search_path = public as $$
 declare
   v_id uuid;
@@ -985,11 +992,13 @@ declare
   v_target uuid;
   v_meta jsonb;
   v_plain text;
+  v_image text;
 begin
   if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
   if coalesce(trim(p_title), '') = '' then raise exception 'Başlık boş olamaz'; end if;
 
   v_plain := public.bot_strip_html(p_body);
+  v_image := nullif(trim(coalesce(p_image, '')), '');
 
   insert into public.bot_gifts (title, body, reward, winners, remaining, created_by)
   values (p_title, coalesce(v_plain, ''), coalesce(p_reward, '{}'::jsonb), v_winners, v_winners, auth.uid())
@@ -1000,6 +1009,7 @@ begin
     'title', p_title,
     'body', coalesce(v_plain, ''),
     'html', coalesce(p_body, ''),
+    'image', v_image,
     'reward', coalesce(p_reward, '{}'::jsonb),
     'winners', v_winners,
     'remaining', v_winners
@@ -1016,7 +1026,7 @@ begin
 
   return v_id;
 end; $$;
-grant execute on function public.bot_gift_create(text, text, integer, jsonb) to authenticated;
+grant execute on function public.bot_gift_create(text, text, integer, jsonb, text) to authenticated;
 
 -- ---------- 5) Kampanya listesi (herkese gönderilen tek tek değil) ----------
 drop function if exists public.bot_campaigns_list();
@@ -1105,7 +1115,6 @@ begin
 end; $$;
 grant execute on function public.bot_delete_broadcast(text) to authenticated;
 
-notify pgrst, 'reload schema';
 
 -- ---------- 7) Bot profili korumalı (panelden düzenleme / ban / silme yok) ----------
 create or replace function public.protect_bot_profile()
@@ -1146,3 +1155,131 @@ end; $$;
 drop trigger if exists profiles_protect_bot_delete on public.profiles;
 create trigger profiles_protect_bot_delete before delete on public.profiles
 for each row execute function public.protect_bot_delete();
+
+
+-- ---------- 8) Drop Gift yakalama (tüm çerçeveler) ----------
+create or replace function public.bot_gift_claim(p_gift uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_row public.bot_gifts;
+  v_claim public.bot_gift_claims;
+  v_frame text;
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'Giriş yapmalısın'; end if;
+
+  select * into v_row from public.bot_gifts where id = p_gift for update;
+  if not found then return jsonb_build_object('result', 'missing', 'remaining', 0); end if;
+
+  select * into v_claim from public.bot_gift_claims where gift_id = p_gift and user_id = v_uid;
+  if found then
+    return jsonb_build_object(
+      'result', case when v_claim.won then 'won' else 'lost' end,
+      'remaining', v_row.remaining,
+      'repeat', true
+    );
+  end if;
+
+  if v_row.remaining <= 0 then
+    insert into public.bot_gift_claims (gift_id, user_id, won) values (p_gift, v_uid, false)
+    on conflict do nothing;
+    return jsonb_build_object('result', 'lost', 'remaining', 0);
+  end if;
+
+  update public.bot_gifts set remaining = remaining - 1 where id = p_gift;
+
+  insert into public.bot_gift_claims (gift_id, user_id, won) values (p_gift, v_uid, true)
+  on conflict do nothing;
+
+  if coalesce((v_row.reward ->> 'vip')::boolean, false) then
+    insert into public.user_tags (user_id, tag, granted_by) values (v_uid, 'vip', public.bot_id())
+    on conflict do nothing;
+  end if;
+  if coalesce((v_row.reward ->> 'premium')::boolean, false) then
+    insert into public.user_tags (user_id, tag, granted_by) values (v_uid, 'premium', public.bot_id())
+    on conflict do nothing;
+  end if;
+  if coalesce((v_row.reward ->> 'moderator')::boolean, false) then
+    insert into public.user_roles (user_id, role, granted_by) values (v_uid, 'moderator', public.bot_id())
+    on conflict (user_id) do nothing;
+  end if;
+
+  for v_frame in select jsonb_array_elements_text(coalesce(v_row.reward -> 'frames', '[]'::jsonb)) loop
+    if v_frame ~ '^[a-z0-9_]{2,40}$' then
+      insert into public.user_frames (user_id, frame, granted_by) values (v_uid, v_frame, public.bot_id())
+      on conflict do nothing;
+    end if;
+  end loop;
+
+  return jsonb_build_object('result', 'won', 'remaining', v_row.remaining - 1);
+end; $$;
+grant execute on function public.bot_gift_claim(uuid) to authenticated;
+
+-- ---------- 9) Bot profili düzenleme (kurucu) ----------
+create or replace function public.bot_profile_update(
+  p_username text,
+  p_avatar text,
+  p_bio text
+) returns void language plpgsql security definer set search_path = public as $$
+declare
+  v_name text;
+  v_avatar text;
+begin
+  if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
+
+  v_name := lower(trim(coalesce(p_username, '')));
+  v_name := regexp_replace(v_name, '\s+', '_', 'g');
+  v_name := regexp_replace(v_name, '[^a-z0-9_.]', '', 'g');
+
+  if length(v_name) < 3 or length(v_name) > 20 then
+    raise exception 'Kullanıcı adı 3-20 karakter olmalı';
+  end if;
+  if exists (select 1 from public.profiles where username = v_name and id <> public.bot_id()) then
+    raise exception 'Bu kullanıcı adı başkası tarafından kullanılıyor';
+  end if;
+
+  v_avatar := nullif(trim(coalesce(p_avatar, '')), '');
+
+  perform set_config('app.bot_admin', 'on', true);
+
+  update public.profiles
+     set username = v_name,
+         avatar_url = coalesce(v_avatar, avatar_url),
+         bio = nullif(p_bio, '')
+   where id = public.bot_id();
+
+  perform set_config('app.bot_admin', 'off', true);
+end; $$;
+grant execute on function public.bot_profile_update(text, text, text) to authenticated;
+
+-- ---------- 10) Koruma: yalnızca bot_profile_update izinli ----------
+create or replace function public.protect_bot_profile()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(old.is_bot, false)
+     and auth.uid() is not null
+     and coalesce(current_setting('app.bot_admin', true), 'off') <> 'on' then
+    if new.username is distinct from old.username
+       or new.email is distinct from old.email
+       or new.sales_count is distinct from old.sales_count
+       or new.banned is distinct from old.banned
+       or new.banned_until is distinct from old.banned_until
+       or new.ban_reason is distinct from old.ban_reason
+       or new.verified_seller is distinct from old.verified_seller
+       or new.staff_tag is distinct from old.staff_tag
+       or new.rating is distinct from old.rating
+       or new.review_count is distinct from old.review_count
+       or new.avatar_url is distinct from old.avatar_url
+       or new.bio is distinct from old.bio
+    then
+      raise exception 'Lumi Bot sistem hesabıdır; bilgileri değiştirilemez';
+    end if;
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists profiles_protect_bot on public.profiles;
+create trigger profiles_protect_bot before update on public.profiles
+for each row execute function public.protect_bot_profile();
+
+notify pgrst, 'reload schema';

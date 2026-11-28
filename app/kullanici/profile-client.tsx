@@ -19,6 +19,7 @@ import { ListingCard } from "@/components/listing-card";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FramedAvatar, StaffBadge, TagBadge, VerifiedBadge } from "@/components/user-badge";
 import { sortTags } from "@/lib/badges";
+import { RichContent } from "@/components/rich-text/rich-editor";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { loadResponseMinutes, responseLabel, type Listing } from "@/lib/listings";
 import { averageReviews, loadReviews, type Review, type ReviewAverages } from "@/lib/sales";
@@ -364,11 +365,17 @@ export function UserProfileClient() {
           )}
         </div>
 
-        {profile.bio && (
-          <p className="selectable mt-3 whitespace-pre-line text-[0.8rem] leading-relaxed text-muted">
-            {profile.bio}
-          </p>
-        )}
+        {profile.bio &&
+          (profile.is_bot ? (
+            <RichContent
+              html={profile.bio}
+              className="mt-3 text-[0.8rem] leading-relaxed text-muted"
+            />
+          ) : (
+            <p className="selectable mt-3 whitespace-pre-line text-[0.8rem] leading-relaxed text-muted">
+              {profile.bio}
+            </p>
+          ))}
 
         {!profile.is_bot && (
         <div className="mt-3 grid grid-cols-2 gap-2">
