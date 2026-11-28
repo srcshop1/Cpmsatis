@@ -2330,14 +2330,16 @@ export default function AdminPage() {
                     )}
                     {role === "owner" && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => setMemberRole(member.id, "moderator")}
-                          disabled={busy === `${member.id}-role`}
-                          className="chip px-2 py-1 text-[0.65rem]"
-                        >
-                          Moderatör yap
-                        </button>
+                        {member.id !== user?.id && (
+                          <button
+                            type="button"
+                            onClick={() => setMemberRole(member.id, "moderator")}
+                            disabled={busy === `${member.id}-role`}
+                            className="chip px-2 py-1 text-[0.65rem]"
+                          >
+                            Moderatör yap
+                          </button>
+                        )}
                         {member.staff_tag === "moderator" && (
                           <button
                             type="button"

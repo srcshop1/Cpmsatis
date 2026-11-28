@@ -691,11 +691,20 @@ body {
 }
 
 /* Form alanlarında ikon/buton boşluğu (.field padding'i utilities'i ezdiği için) */
+.field.pl-9 {
+  padding-left: 2.3rem;
+}
 .field.pl-11 {
   padding-left: 2.75rem;
 }
 .field.pr-11 {
   padding-right: 2.75rem;
+}
+.field.pr-14 {
+  padding-right: 3.6rem;
+}
+.field.pr-16 {
+  padding-right: 4.1rem;
 }
 
 /* Bot mesajlarında zengin metin */
