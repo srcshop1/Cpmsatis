@@ -35,6 +35,8 @@ export type Message = {
     body?: string;
     kind?: string;
   } | null;
+  kind?: string | null;
+  meta?: Record<string, unknown> | null;
   read_at?: string | null;
   created_at: string;
 };
@@ -91,17 +93,33 @@ export async function loadProfileMini(
   const columns =
     "id, username, avatar_url, sales_count, rating, review_count, verified_seller, staff_tag, equipped_frame, last_seen_at, is_bot";
 
-  let { data, error } = await supabase.from("profiles").select(columns).in("id", ids);
+  let data: unknown[] | null = null;
+  let error: unknown = null;
+  {
+    const first = await supabase.from("profiles").select(columns).in("id", ids);
+    data = first.data as unknown[] | null;
+    error = first.error;
+  }
 
   // v4 kolonları yoksa temel alanlarla devam et
   if (error) {
-    const retry = await supabase
+    let retry = await supabase
       .from("profiles")
       .select(
         "id, username, avatar_url, sales_count, rating, review_count, verified_seller, last_seen_at, is_bot",
       )
       .in("id", ids);
-    data = retry.data as typeof data;
+    if (retry.error) {
+      const third = await supabase
+        .from("profiles")
+        .select(
+          "id, username, avatar_url, sales_count, rating, review_count, verified_seller, last_seen_at",
+        )
+        .in("id", ids);
+      data = third.data as unknown[] | null;
+    } else {
+      data = retry.data as unknown[] | null;
+    }
   }
   for (const row of (data ?? []) as ProfileMini[]) map.set(row.id, row);
   return map;
@@ -176,6 +194,10 @@ export async function loadMessages(
 
   // Yeni kolonlar (reply_to / read_at) yoksa kademeli olarak temel alanlara in
   const attempts = [
+    "id, conversation_id, sender_id, body, listing_ref, reply_to, read_at, kind, meta, created_at",
+    "id, conversation_id, sender_id, body, listing_ref, read_at, kind, meta, created_at",
+    "id, conversation_id, sender_id, body, listing_ref, reply_to, kind, meta, created_at",
+    "id, conversation_id, sender_id, body, listing_ref, kind, meta, created_at",
     "id, conversation_id, sender_id, body, listing_ref, reply_to, read_at, created_at",
     "id, conversation_id, sender_id, body, listing_ref, read_at, created_at",
     "id, conversation_id, sender_id, body, listing_ref, reply_to, created_at",
