@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { RichContent } from "@/components/rich-text/rich-editor";
+import { censorProfanity } from "@/lib/profanity";
 
 export type BotCardMessage = {
   id: string;
@@ -20,6 +21,16 @@ type SurveyState = {
   total: number;
   my_vote: number | null;
   open: boolean;
+};
+
+type QuestionState = {
+  id: string;
+  title: string;
+  body: string;
+  ends_at: string;
+  open: boolean;
+  my_answer: string | null;
+  total: number;
 };
 
 type GiftState = {
@@ -103,6 +114,9 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
 
   const [survey, setSurvey] = useState<SurveyState | null>(null);
   const [gift, setGift] = useState<GiftState | null>(null);
+  const [question, setQuestion] = useState<QuestionState | null>(null);
+  const [answerDraft, setAnswerDraft] = useState("");
+  const [answerSaved, setAnswerSaved] = useState(false);
   const [claimResult, setClaimResult] = useState<"won" | "lost" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +124,7 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
 
   const surveyId = str(meta.survey_id);
   const giftId = str(meta.gift_id);
+  const questionId = str(meta.question_id);
 
   useEffect(() => {
     setNow(Date.now());
@@ -133,10 +148,21 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
     }
   }, [client, giftId]);
 
+  const loadQuestion = useCallback(async () => {
+    if (!questionId || !client) return;
+    const { data } = await client.rpc("bot_question_state", { p_question: questionId });
+    if (data) {
+      const state = data as QuestionState;
+      setQuestion(state);
+      if (state.my_answer) setAnswerDraft((prev) => (prev ? prev : state.my_answer ?? ""));
+    }
+  }, [client, questionId]);
+
   useEffect(() => {
     if (kind === "survey") void loadSurvey();
     if (kind === "gift") void loadGift();
-  }, [kind, loadGift, loadSurvey]);
+    if (kind === "question") void loadQuestion();
+  }, [kind, loadGift, loadQuestion, loadSurvey]);
 
   async function vote(option: number) {
     if (!surveyId || busy || !client) return;
@@ -153,6 +179,34 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
       return;
     }
     setSurvey(data as SurveyState);
+  }
+
+  async function sendAnswer() {
+    if (!questionId || busy || !client) return;
+    const text = answerDraft.trim();
+    if (!text) {
+      setError("Cevabını yazmadan gönderemezsin.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const { data, error: rpcError } = await client.rpc("bot_question_answer", {
+      p_question: questionId,
+      p_answer: censorProfanity(text),
+    });
+    setBusy(false);
+    if (rpcError) {
+      setError(rpcError.message);
+      void loadQuestion();
+      return;
+    }
+    const saved = (data ?? {}) as { my_answer?: string };
+    if (saved.my_answer) {
+      setAnswerDraft(saved.my_answer);
+      setQuestion((prev) => (prev ? { ...prev, my_answer: saved.my_answer ?? null } : prev));
+    }
+    setAnswerSaved(true);
+    void loadQuestion();
   }
 
   async function claim() {
@@ -295,6 +349,105 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
           </div>
           {voted && <p className="mt-1 text-[0.62rem] text-[#7dd3fc]">Oyun kaydedildi ✓</p>}
           {error && <p className="mt-1 text-[0.62rem] text-danger">{error}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  // ---------- Soru Sor ----------
+  if (kind === "question") {
+    const endsAt = question?.ends_at ?? str(meta.ends_at);
+    const open = now === null ? true : new Date(endsAt).getTime() > now;
+    const myAnswer = question?.my_answer ?? null;
+    const total = question?.total ?? 0;
+
+    return (
+      <div className="w-full min-w-[240px]">
+        <div className="overflow-hidden rounded-xl border border-[#a78bfa]/40 bg-gradient-to-br from-[#1e1233] via-[#241640] to-[#191026]">
+          <div className="bg-gradient-to-r from-[#8b5cf6] to-[#6366f1] px-3 py-1.5 text-center">
+            <p className="text-[0.7rem] font-black uppercase tracking-[0.16em] text-[#120a24]">
+              🙋 SORU
+            </p>
+          </div>
+          <div className="p-3">
+            <p className="text-[0.9rem] font-extrabold leading-snug text-[#ddd0ff]">
+              {question?.title ?? str(meta.title)}
+            </p>
+            {(question?.body || str(meta.body)) && (
+              <RichContent
+                html={question?.body ?? str(meta.body)}
+                className="mt-1 text-[0.78rem] leading-relaxed text-[#e4dbff]"
+              />
+            )}
+
+            <p className="mt-2 text-[0.62rem] text-[#c4b5fd]/80">
+              {open ? remainingLabel(endsAt, now ?? Date.now()) : "Süre doldu"} · cevap yazıp
+              gönderebilirsin
+            </p>
+
+            {open ? (
+              <>
+                <textarea
+                  className="field mt-2 min-h-20 w-full resize-y text-[0.78rem]"
+                  value={answerDraft}
+                  onChange={(event) => {
+                    setAnswerDraft(event.target.value);
+                    setAnswerSaved(false);
+                  }}
+                  maxLength={1000}
+                  placeholder={myAnswer ? "Cevabını güncelle…" : "Cevabını yaz…"}
+                />
+                <button
+                  type="button"
+                  onClick={() => void sendAnswer()}
+                  disabled={busy}
+                  className="mt-2 w-full rounded-lg bg-gradient-to-r from-[#8b5cf6] to-[#6366f1] py-2.5 text-[0.82rem] font-extrabold text-white transition active:scale-[0.99] disabled:opacity-60"
+                >
+                  {busy ? "Gönderiliyor…" : myAnswer ? "Cevabı güncelle" : "Cevabı gönder"}
+                </button>
+                {answerSaved && (
+                  <p className="mt-1 text-[0.62rem] text-mint">Cevabın kaydedildi ✓</p>
+                )}
+              </>
+            ) : (
+              <div className="mt-2 rounded-lg border border-[#a78bfa]/30 bg-white/5 px-2.5 py-2">
+                <p className="text-[0.72rem] font-bold text-[#ddd0ff]">⏳ Süre doldu</p>
+                <p className="mt-0.5 text-[0.62rem] text-muted-2">
+                  Bu soruya artık cevap yazılamıyor.
+                </p>
+                {myAnswer && (
+                  <p className="mt-1.5 whitespace-pre-line text-[0.7rem] leading-relaxed text-muted">
+                    Cevabın: {myAnswer}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {total > 0 && (
+              <p className="mt-1.5 text-[0.6rem] text-muted-2">{total} cevap geldi</p>
+            )}
+            {error && <p className="mt-1 text-[0.62rem] text-danger">{error}</p>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------- Soru süresi bitti ----------
+  if (kind === "question_end") {
+    return (
+      <div className="w-full min-w-[240px]">
+        <div className="rounded-xl border border-[#a78bfa]/30 bg-[#1a1230] p-3">
+          <p className="text-[0.6rem] font-bold uppercase tracking-wider text-[#c4b5fd]">
+            ⏳ Soru süresi doldu
+          </p>
+          <p className="mt-1 text-[0.88rem] font-extrabold leading-snug">{str(meta.title)}</p>
+          <p className="mt-1 text-[0.68rem] leading-relaxed text-muted">
+            Bu soruyu cevaplama süresi doldu. Artık cevap yazılamıyor.
+          </p>
+          {num(meta.total) > 0 && (
+            <p className="mt-1 text-[0.62rem] text-muted-2">Toplam {num(meta.total)} cevap</p>
+          )}
         </div>
       </div>
     );
