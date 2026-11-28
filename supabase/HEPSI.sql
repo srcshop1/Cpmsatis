@@ -3200,6 +3200,11 @@ notify pgrst, 'reload schema';
 
 -- ---------- 1) Alanlar ----------
 alter table public.profiles add column if not exists is_bot boolean not null default false;
+
+-- staff_tag kısıtı yalnızca owner/moderator'a izin veriyordu; bot etiketini ekle
+alter table public.profiles drop constraint if exists profiles_staff_tag_check;
+alter table public.profiles add constraint profiles_staff_tag_check
+  check (staff_tag is null or staff_tag in ('owner', 'moderator', 'bot'));
 alter table public.messages add column if not exists kind text not null default 'text';
 alter table public.messages add column if not exists meta jsonb;
 
