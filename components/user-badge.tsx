@@ -1,10 +1,12 @@
 "use client";
 
+import { useId } from "react";
 import { FrameRing } from "@/components/frame-ring";
 import { ShieldIcon } from "@/components/icons";
 
-/** Mavi tik — onaylı satıcı */
+/** Mavi tik — onaylı satıcı (parlak mühür görünümü) */
 export function VerifiedTick({ size = 14 }: { size?: number }) {
+  const gradId = useId();
   return (
     <svg
       width={size}
@@ -13,16 +15,25 @@ export function VerifiedTick({ size = 14 }: { size?: number }) {
       fill="none"
       aria-label="Onaylı Satıcı"
       role="img"
-      className="shrink-0"
+      className="shrink-0 drop-shadow-[0_1px_1.5px_rgba(3,20,45,0.45)]"
     >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#8bdcff" />
+          <stop offset="45%" stopColor="#1d9bf0" />
+          <stop offset="100%" stopColor="#0a5cbf" />
+        </linearGradient>
+      </defs>
       <path
-        d="M12 2.5l2.4 1.9 3-.4 1.2 2.8 2.7 1.4-.7 2.9 1.4 2.7-2.1 2.1-.4 3-3 .2-2.2 2-2.3-1.9-3 .4-1.2-2.8L3.1 15l.7-2.9L2.4 9.4 4.5 7.3l.4-3 3-.2L12 2.5z"
-        fill="#1d9bf0"
+        d="M12 1.8l2.55 1.95 3.2-.42 1.3 2.93 2.85 1.42-.8 3.12 1.42 2.9-2.15 2.2-.5 3.15-3.2.3-2.35 2.15-2.5-2.05-3.2.5-1.3-3-2.85-1.45.8-3.1L2.1 9.5 4.25 7.3l.5-3.15 3.2-.3L12 1.8z"
+        fill={`url(#${gradId})`}
+        stroke="rgba(255,255,255,0.55)"
+        strokeWidth="0.9"
       />
       <path
-        d="M8.2 12.2l2.5 2.5 5.2-5.4"
+        d="M8.1 12.2l2.55 2.6 5.3-5.5"
         stroke="#fff"
-        strokeWidth="2.2"
+        strokeWidth="2.35"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -30,16 +41,22 @@ export function VerifiedTick({ size = 14 }: { size?: number }) {
   );
 }
 
-/** "Onaylı Satıcı" yazılı mavi tik rozeti */
+/** "Onaylı Satıcı" yazılı mavi mühür rozeti */
 export function VerifiedBadge({ small = false }: { small?: boolean }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-md border border-[#1d9bf0]/35 bg-[#1d9bf0]/12 font-semibold text-[#7cc7ff] ${
-        small ? "px-1.5 py-[1px] text-[0.55rem]" : "px-2 py-0.5 text-[0.62rem]"
+      className={`inline-flex items-center rounded-full border border-white/30 bg-gradient-to-r from-[#8bdcff] via-[#1d9bf0] to-[#0a5cbf] font-black uppercase tracking-[0.06em] text-white shadow-[0_0_16px_-4px_rgba(29,155,240,0.95)] ${
+        small ? "gap-[3px] px-1.5 py-[2px] text-[0.52rem]" : "gap-1 px-2 py-[3px] text-[0.6rem]"
       }`}
       title="Onaylı Satıcı"
     >
-      <VerifiedTick size={small ? 10 : 12} />
+      <span
+        className={`grid shrink-0 place-items-center rounded-full bg-white/95 ${
+          small ? "h-2.5 w-2.5" : "h-3 w-3"
+        }`}
+      >
+        <VerifiedTick size={small ? 8 : 10} />
+      </span>
       Onaylı Satıcı
     </span>
   );
@@ -87,11 +104,96 @@ export const TAG_STYLES: Record<
   },
   verified_seller: {
     label: "ONAYLI SATICI",
-    className: "border-[#1d9bf0]/45 bg-[#1d9bf0]/14 text-[#8fd0ff]",
-    glow: "",
+    className:
+      "border-white/30 bg-gradient-to-r from-[#8bdcff] via-[#1d9bf0] to-[#0a5cbf] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]",
+    glow: "shadow-[0_0_16px_-4px_rgba(29,155,240,0.95)]",
     rank: 5,
   },
+  trusted: {
+    label: "GÜVENİLİR",
+    className:
+      "border-[#8ff0c8]/55 bg-gradient-to-r from-[#5eead4] via-[#10b981] to-[#047857] text-[#022a1e] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]",
+    glow: "shadow-[0_0_16px_-4px_rgba(16,185,129,0.85)]",
+    rank: 4,
+  },
+  fast: {
+    label: "HIZLI TESLİMAT",
+    className:
+      "border-[#ffd28a]/60 bg-gradient-to-r from-[#fde68a] via-[#fbbf24] to-[#d97706] text-[#2a1600] shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]",
+    glow: "shadow-[0_0_16px_-4px_rgba(251,191,36,0.85)]",
+    rank: 3,
+  },
+  support: {
+    label: "DESTEKÇİ",
+    className:
+      "border-[#ffc2e2]/55 bg-gradient-to-r from-[#fbcfe8] via-[#f472b6] to-[#db2777] text-[#3d0322] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]",
+    glow: "shadow-[0_0_16px_-4px_rgba(244,114,182,0.85)]",
+    rank: 2,
+  },
 };
+
+/** Rozet ikonları */
+function TagIcon({ tagKey, small }: { tagKey: string; small: boolean }) {
+  const size = small ? 9 : 10;
+  const star = (
+    <svg width={small ? 8 : 9} height={small ? 8 : 9} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M12 2l2.6 6.3 6.8.5-5.2 4.4 1.6 6.6L12 16.6 6.2 19.8l1.6-6.6L2.6 8.8l6.8-.5L12 2z" />
+    </svg>
+  );
+
+  if (tagKey === "vip") return star;
+  if (tagKey === "premium") {
+    return (
+      <svg width={small ? 8 : 9} height={small ? 8 : 9} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <path d="M12 2l3.2 6.4 7.1 1-5.1 5 1.2 7-6.4-3.3L5.6 21.4l1.2-7-5.1-5 7.1-1L12 2z" />
+      </svg>
+    );
+  }
+  if (tagKey === "verified_seller") {
+    return (
+      <span
+        className={`grid shrink-0 place-items-center rounded-full bg-white/95 ${
+          small ? "h-2.5 w-2.5" : "h-3 w-3"
+        }`}
+      >
+        <VerifiedTick size={small ? 8 : 10} />
+      </span>
+    );
+  }
+  if (tagKey === "trusted") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+        <path
+          d="M12 2.4l7.4 2.6v6.1c0 4.5-3 8.1-7.4 10.2C7.6 19.2 4.6 15.6 4.6 11.1V5L12 2.4z"
+          fill="currentColor"
+          opacity="0.95"
+        />
+        <path
+          d="M8.4 11.8l2.6 2.5 4.7-5"
+          stroke="#052e22"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (tagKey === "fast") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <path d="M13.6 2L5 13.4h4.7L8.9 22l9.1-11.8h-5L13.6 2z" />
+      </svg>
+    );
+  }
+  if (tagKey === "support") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <path d="M12 21s-7.6-4.7-9.3-9A5.3 5.3 0 0112 5.6 5.3 5.3 0 0121.3 12c-1.7 4.3-9.3 9-9.3 9z" />
+      </svg>
+    );
+  }
+  return null;
+}
 
 /** VIP / Premium gibi etiket rozetleri */
 export function TagBadge({ tag, small = false }: { tag: string; small?: boolean }) {
@@ -107,16 +209,7 @@ export function TagBadge({ tag, small = false }: { tag: string; small?: boolean 
         className={`inline-flex items-center gap-1 rounded-full border font-extrabold uppercase tracking-[0.08em] ${style.className} ${style.glow} ${fontSize} ${padding}`}
         title={label}
       >
-        {key === "vip" && (
-          <svg width={small ? 8 : 9} height={small ? 8 : 9} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-            <path d="M12 2l2.6 6.3 6.8.5-5.2 4.4 1.6 6.6L12 16.6 6.2 19.8l1.6-6.6L2.6 8.8l6.8-.5L12 2z" />
-          </svg>
-        )}
-        {key === "premium" && (
-          <svg width={small ? 8 : 9} height={small ? 8 : 9} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-            <path d="M12 2l3.2 6.4 7.1 1-5.1 5 1.2 7-6.4-3.3L5.6 21.4l1.2-7-5.1-5 7.1-1L12 2z" />
-          </svg>
-        )}
+        <TagIcon tagKey={key} small={small} />
         {label}
       </span>
     );

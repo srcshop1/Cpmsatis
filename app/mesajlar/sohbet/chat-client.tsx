@@ -28,7 +28,16 @@ import { formatPriceLabel } from "@/lib/catalog";
 import { FramedAvatar, StaffBadge, TagBadge, VerifiedTick } from "@/components/user-badge";
 
 /** Rozet sıralaması: kurucu > moderatör > VIP > premium */
-const TAG_ORDER: Record<string, number> = { owner: 40, moderator: 30, vip: 20, premium: 10 };
+const TAG_ORDER: Record<string, number> = {
+  owner: 60,
+  moderator: 50,
+  vip: 40,
+  premium: 30,
+  verified_seller: 20,
+  trusted: 18,
+  fast: 12,
+  support: 10,
+};
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { prepareAvatar, storageErrorMessage } from "@/lib/image";
 import {

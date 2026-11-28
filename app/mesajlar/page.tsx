@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { BOT_ID } from "@/lib/bot";
-import { FramedAvatar, StaffBadge } from "@/components/user-badge";
+import { FramedAvatar, StaffBadge, TagBadge } from "@/components/user-badge";
+import { visibleTags } from "@/lib/badges";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { CheckIcon, MessageIcon, PlusIcon, TrashIcon } from "@/components/icons";
@@ -29,6 +30,7 @@ export default function MessagesPage() {
   const [markingAll, setMarkingAll] = useState(false);
   const [allReadNotice, setAllReadNotice] = useState(false);
   const [unread, setUnread] = useState<Record<string, number>>({});
+  const [peerTags, setPeerTags] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
     if (!supabase || !user) return;
@@ -57,6 +59,22 @@ export default function MessagesPage() {
         }[]) {
           if (!previews.has(message.conversation_id)) previews.set(message.conversation_id, message);
         }
+      }
+
+      // Sohbet listesinde rozetler (VIP / Premium / Güvenilir / Hızlı Teslimat / Destekçi)
+      const peerIds = Array.from(
+        new Set(rows.map((row) => (row.user_a === user.id ? row.user_b : row.user_a))),
+      );
+      if (peerIds.length > 0) {
+        const { data: tagRows } = await supabase
+          .from("user_tags")
+          .select("user_id, tag")
+          .in("user_id", peerIds);
+        const byUser: Record<string, string[]> = {};
+        for (const row of (tagRows ?? []) as { user_id: string; tag: string }[]) {
+          (byUser[row.user_id] ??= []).push(row.tag);
+        }
+        if (!cancelled) setPeerTags(byUser);
       }
 
       if (cancelled) return;
@@ -220,6 +238,10 @@ export default function MessagesPage() {
                       <span className="truncate text-sm font-semibold">
                         @{other?.username ?? "kullanıcı"}
                       </span>
+                      {other &&
+                        visibleTags(peerTags[other.id] ?? []).slice(0, 2).map((tag) => (
+                          <TagBadge key={tag} tag={tag} small />
+                        ))}
                       {other?.staff_tag && <StaffBadge tag={other.staff_tag} small />}
                       {conversation.blocked && (
                         <span className="badge border border-danger/30 bg-danger/10 text-[0.55rem] text-danger">
