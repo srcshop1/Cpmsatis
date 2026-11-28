@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { BotMessageCard } from "@/components/bot/bot-message-card";
 import { ImageViewer } from "@/components/image-viewer";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -838,7 +839,9 @@ export function ChatClient() {
                     </button>
                   )}
 
-                  {ref?.kind === "image" && ref.image ? (
+                  {message.kind && message.kind !== "text" ? (
+                    <BotMessageCard message={message} />
+                  ) : ref?.kind === "image" && ref.image ? (
                     <button
                       type="button"
                       onClick={() => setImageViewer(ref.image ?? null)}

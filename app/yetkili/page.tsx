@@ -25,6 +25,7 @@ import { BADGES, badgeLabel } from "@/lib/badges";
 import { currentWeekStart } from "@/lib/showcase";
 import { AdminReviewList } from "@/components/admin/review-admin";
 import { ProfileEditor } from "@/components/admin/profile-editor";
+import { BotPanel } from "@/components/panel/bot-panel";
 import { frames as frameList } from "@/lib/frames";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { myStaffRole } from "@/lib/social";
@@ -48,7 +49,8 @@ type Tab =
   | "roles"
   | "announce"
   | "stats"
-  | "showcase";
+  | "showcase"
+  | "bot";
 
 const STATUS_LABELS: Record<string, string> = {
   open: "Açık",
@@ -121,6 +123,12 @@ const TAB_GROUPS: TabGroup[] = [
     key: "notify",
     label: "Bildirim",
     tabs: [{ key: "notify", label: "Gönder" }],
+  },
+  {
+    key: "bot",
+    label: "Bot Yönetimi",
+    ownerOnly: true,
+    tabs: [{ key: "bot", label: "Lumi Bot" }],
   },
   {
     key: "owner",
@@ -2502,6 +2510,8 @@ export default function AdminPage() {
             </button>
           </div>
         )}
+
+        {tab === "bot" && role === "owner" && <BotPanel />}
 
         {tab === "notify" && (
           <div className="card p-4">

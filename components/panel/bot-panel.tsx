@@ -1,0 +1,1262 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { Spinner } from "@/components/ui/spinner";
+import { CheckIcon, TrashIcon, UsersIcon } from "@/components/icons";
+
+/* ------------------------------------------------------------------ */
+/*  Tipler                                                             */
+/* ------------------------------------------------------------------ */
+
+type SubTab = "dm" | "sent" | "survey" | "gift";
+
+type BotMessageRow = {
+  id: string;
+  kind: string;
+  body: string;
+  meta: Record<string, unknown> | null;
+  created_at: string;
+  target_username: string;
+};
+
+type SurveyRow = {
+  id: string;
+  title: string;
+  ends_at: string;
+  results_sent: boolean;
+  targets: number;
+  votes: number;
+  created_at: string;
+};
+
+type Voter = {
+  user_id: string;
+  username: string;
+  option_index: number;
+  tags: string[];
+  role: string | null;
+  at: string;
+};
+
+type SurveyReport = {
+  id: string;
+  title: string;
+  body: string | null;
+  options: string[];
+  ends_at: string;
+  results_sent: boolean;
+  targets: number;
+  voters: Voter[];
+};
+
+type GiftRow = {
+  id: string;
+  title: string;
+  body: string | null;
+  reward: Record<string, unknown> | null;
+  winners: number;
+  remaining: number;
+  claims: number;
+  created_at: string;
+};
+
+type MemberHit = { id: string; username: string };
+
+/* ------------------------------------------------------------------ */
+/*  Sabitler                                                           */
+/* ------------------------------------------------------------------ */
+
+const TAG_OPTIONS: { key: string; label: string }[] = [
+  { key: "vip", label: "VIP" },
+  { key: "premium", label: "Premium" },
+  { key: "verified_seller", label: "Onaylı Satıcı" },
+  { key: "moderator", label: "Moderatör" },
+  { key: "owner", label: "Kurucu" },
+];
+
+const FRAME_OPTIONS: { key: string; label: string }[] = [
+  { key: "verified_seller", label: "Onaylı Satıcı" },
+  { key: "vip", label: "VIP" },
+  { key: "premium", label: "Premium" },
+  { key: "moderator", label: "Moderatör" },
+];
+
+const DURATIONS: { label: string; minutes: number }[] = [
+  { label: "1 saat", minutes: 60 },
+  { label: "6 saat", minutes: 360 },
+  { label: "24 saat", minutes: 1440 },
+  { label: "3 gün", minutes: 4320 },
+  { label: "7 gün", minutes: 10080 },
+];
+
+const KIND_LABELS: Record<string, string> = {
+  dm: "DM",
+  survey: "Anket",
+  survey_result: "Anket sonucu",
+  gift: "Drop Gift",
+  welcome: "Hoş geldin",
+};
+
+function formatDate(value: string | null | undefined): string {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
+}
+
+/* ------------------------------------------------------------------ */
+/*  Panel                                                              */
+/* ------------------------------------------------------------------ */
+
+export function BotPanel() {
+  const client = useMemo(() => getSupabaseBrowserClient(), []);
+  const [sub, setSub] = useState<SubTab>("dm");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function clear() {
+    setNotice(null);
+    setError(null);
+  }
+
+  const call = useCallback(async function callRpc<T>(
+    fn: string,
+    args?: Record<string, unknown>,
+  ): Promise<T | null> {
+    if (!client) return null;
+    const { data, error: rpcError } = await client.rpc(fn, args ?? {});
+    if (rpcError) {
+      setError(rpcError.message);
+      return null;
+    }
+    return (data ?? null) as T | null;
+  }, [client, setError]);
+
+  const subTabs: { key: SubTab; label: string }[] = [
+    { key: "dm", label: "DM Gönder" },
+    { key: "sent", label: "Gönderilenler" },
+    { key: "survey", label: "Anket" },
+    { key: "gift", label: "Drop Gift" },
+  ];
+
+  return (
+    <div>
+      <div className="card p-4">
+        <div className="flex items-center gap-2.5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/Cpmsatis/lumi-bot.png"
+            alt="Lumi Bot"
+            className="h-11 w-11 rounded-xl border border-[#8b5cf6]/40 object-cover"
+          />
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold">Lumi Bot Yönetimi</h2>
+            <p className="text-[0.68rem] text-muted-2">
+              Bot mesajları, anketler ve hediyeler — yalnızca kurucu.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+          {subTabs.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => {
+                setSub(item.key);
+                clear();
+              }}
+              className={`chip whitespace-nowrap ${sub === item.key ? "chip-active" : ""}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {(notice || error) && (
+        <div
+          className={`mt-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+            error
+              ? "border-danger/40 bg-danger/10 text-[#ffb3bb]"
+              : "border-mint/40 bg-mint/10 text-mint"
+          }`}
+        >
+          {error ?? notice}
+        </div>
+      )}
+
+      {sub === "dm" && <DmComposer client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} clear={clear} />}
+      {sub === "sent" && <SentList client={client} call={call} setNotice={setNotice} setError={setError} />}
+      {sub === "survey" && <SurveyPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
+      {sub === "gift" && <GiftPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Görsel yükleme                                                     */
+/* ------------------------------------------------------------------ */
+
+type Supa = ReturnType<typeof getSupabaseBrowserClient>;
+
+async function uploadBotImage(
+  client: Supa,
+  file: File,
+  onError: (message: string) => void,
+): Promise<string | null> {
+  if (!client) return null;
+  if (file.size > 8 * 1024 * 1024) {
+    onError("Görsel 8 MB'tan büyük olamaz.");
+    return null;
+  }
+  const extension = (file.name.split(".").pop() || "jpg").toLowerCase();
+  const path = `bot/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+  const { error } = await client.storage
+    .from("listing-images")
+    .upload(path, file, { contentType: file.type || "image/jpeg", upsert: false });
+  if (error) {
+    onError(`Görsel yüklenemedi: ${error.message}`);
+    return null;
+  }
+  return client.storage.from("listing-images").getPublicUrl(path).data.publicUrl;
+}
+
+/* ------------------------------------------------------------------ */
+/*  DM gönder                                                          */
+/* ------------------------------------------------------------------ */
+
+type CallFn = <T>(fn: string, args?: Record<string, unknown>) => Promise<T | null>;
+
+function DmComposer({
+  client,
+  call,
+  busy,
+  setBusy,
+  setNotice,
+  clear,
+}: {
+  client: Supa;
+  call: CallFn;
+  busy: string | null;
+  setBusy: (value: string | null) => void;
+  setNotice: (value: string | null) => void;
+  clear: () => void;
+}) {
+  const [scope, setScope] = useState<"all" | "tags" | "one">("all");
+  const [tags, setTags] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<MemberHit[]>([]);
+  const [picked, setPicked] = useState<MemberHit | null>(null);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [image, setImage] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  async function search() {
+    if (!client || query.trim().length < 2) return;
+    const { data, error } = await client
+      .from("profiles")
+      .select("id, username")
+      .ilike("username", `%${query.trim()}%`)
+      .neq("is_bot", true)
+      .limit(8);
+    if (error) {
+      setLocalError(error.message);
+      return;
+    }
+    setLocalError(null);
+    setHits((data ?? []) as MemberHit[]);
+  }
+
+  function toggleTag(key: string) {
+    setTags((prev) => (prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]));
+  }
+
+  async function send() {
+    clear();
+    setLocalError(null);
+    if (!body.trim()) {
+      setLocalError("Mesaj yazmalısın.");
+      return;
+    }
+    if (scope === "tags" && tags.length === 0) {
+      setLocalError("En az bir tag seç.");
+      return;
+    }
+    if (scope === "one" && !picked) {
+      setLocalError("Bir kişi seç.");
+      return;
+    }
+    setBusy("dm");
+    const count = await call<number>("bot_dm", {
+      p_scope: scope,
+      p_tags: scope === "tags" ? tags : [],
+      p_user: scope === "one" ? picked?.id ?? null : null,
+      p_title: title,
+      p_body: body,
+      p_image: image ?? "",
+    });
+    setBusy(null);
+    if (count === null) return;
+    setNotice(`${count} kişiye bot mesajı gönderildi.`);
+    setTitle("");
+    setBody("");
+    setImage(null);
+    setPicked(null);
+    setHits([]);
+    setQuery("");
+  }
+
+  return (
+    <div className="mt-3 card p-4">
+      <h3 className="text-sm font-bold">Bot DM Gönder</h3>
+      <p className="mt-1 text-[0.68rem] leading-relaxed text-muted-2">
+        Mesaj Lumi Bot sohbetine düşer. Başlık, açıklama ve istersen görsel ekleyebilirsin.
+      </p>
+
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {[
+          { key: "all" as const, label: "Herkese" },
+          { key: "tags" as const, label: "Tag'lere" },
+          { key: "one" as const, label: "Tek kişiye" },
+        ].map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => setScope(item.key)}
+            className={`chip ${scope === item.key ? "chip-active" : ""}`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {scope === "tags" && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {TAG_OPTIONS.map((tag) => (
+            <button
+              key={tag.key}
+              type="button"
+              onClick={() => toggleTag(tag.key)}
+              className={`rounded-full border px-2.5 py-1 text-[0.68rem] font-semibold transition ${
+                tags.includes(tag.key)
+                  ? "border-accent/60 bg-accent/15 text-accent"
+                  : "border-line bg-white/4 text-muted"
+              }`}
+            >
+              {tag.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {scope === "one" && (
+        <div className="mt-2">
+          <div className="flex gap-1.5">
+            <input
+              className="field h-10 flex-1 text-[0.8rem]"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="kullanıcı adı ara"
+            />
+            <button type="button" onClick={() => void search()} className="btn btn-ghost h-10 px-3 text-xs">
+              Ara
+            </button>
+          </div>
+          {picked && (
+            <p className="mt-1.5 text-[0.7rem] text-accent">Seçili: @{picked.username}</p>
+          )}
+          {hits.length > 0 && (
+            <div className="mt-1.5 space-y-1">
+              {hits.map((hit) => (
+                <button
+                  key={hit.id}
+                  type="button"
+                  onClick={() => {
+                    setPicked(hit);
+                    setHits([]);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg border border-line bg-white/3 px-2.5 py-1.5 text-[0.75rem]"
+                >
+                  <span>@{hit.username}</span>
+                  <CheckIcon width={13} height={13} className="text-accent" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <input
+        className="field mt-3 text-[0.82rem]"
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        maxLength={120}
+        placeholder="Başlık (örn. Yeni özellik: Drop Gift)"
+      />
+      <textarea
+        className="field mt-2 resize-y text-[0.82rem] leading-relaxed"
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+        rows={6}
+        maxLength={3500}
+        placeholder={"Mesaj metni…\n\nSatır atlayabilir, emoji kullanabilirsin."}
+      />
+      <p className="mt-1 text-right text-[0.6rem] text-muted-2">{body.length}/3500</p>
+
+      <div className="mt-2 flex items-center gap-2">
+        <label className="btn btn-ghost h-9 cursor-pointer px-3 text-[0.72rem]">
+          {uploading ? <Spinner /> : image ? "Görseli değiştir" : "Görsel ekle"}
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file || !client) return;
+              setUploading(true);
+              const url = await uploadBotImage(client, file, setLocalError);
+              setUploading(false);
+              if (url) setImage(url);
+            }}
+          />
+        </label>
+        {image && (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={image} alt="" className="h-10 w-16 rounded-md object-cover" />
+            <button
+              type="button"
+              onClick={() => setImage(null)}
+              className="text-[0.68rem] text-danger"
+            >
+              kaldır
+            </button>
+          </>
+        )}
+      </div>
+
+      {localError && <p className="mt-2 text-[0.7rem] text-danger">{localError}</p>}
+
+      <button
+        type="button"
+        onClick={() => void send()}
+        disabled={busy === "dm"}
+        className="btn btn-primary mt-3 h-10 w-full text-sm"
+      >
+        {busy === "dm" ? <Spinner /> : "Bot Mesajını Gönder"}
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Gönderilenler                                                      */
+/* ------------------------------------------------------------------ */
+
+function SentList({
+  client,
+  call,
+  setNotice,
+  setError,
+}: {
+  client: Supa;
+  call: CallFn;
+  setNotice: (value: string | null) => void;
+  setError: (value: string | null) => void;
+}) {
+  const [rows, setRows] = useState<BotMessageRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const data = await call<BotMessageRow[]>("bot_dm_list", { p_limit: 200 });
+    setRows(data ?? []);
+    setLoading(false);
+  }, [call]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function remove() {
+    if (selected.length === 0) return;
+    setDeleting(true);
+    const count = await call<number>("bot_delete_messages", { p_ids: selected });
+    setDeleting(false);
+    if (count === null) return;
+    setNotice(`${count} bot mesajı silindi.`);
+    setSelected([]);
+    void load();
+  }
+
+  return (
+    <div className="mt-3 card p-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-bold">Gönderilen Bot Mesajları</h3>
+          <p className="mt-0.5 text-[0.68rem] text-muted-2">
+            DM, anket ve hediye mesajlarını seçip silebilirsin.
+          </p>
+        </div>
+        <button type="button" onClick={() => void load()} className="btn btn-ghost h-8 px-2.5 text-[0.68rem]">
+          Yenile
+        </button>
+      </div>
+
+      {loading ? (
+        <p className="py-8 text-center text-xs text-muted-2">Yükleniyor…</p>
+      ) : rows.length === 0 ? (
+        <p className="py-8 text-center text-xs text-muted-2">Henüz bot mesajı yok.</p>
+      ) : (
+        <>
+          <div className="mt-2 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() =>
+                setSelected((prev) => (prev.length === rows.length ? [] : rows.map((row) => row.id)))
+              }
+              className="text-[0.68rem] font-semibold text-accent"
+            >
+              {selected.length === rows.length ? "Seçimi kaldır" : "Tümünü seç"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void remove()}
+              disabled={selected.length === 0 || deleting}
+              className="flex items-center gap-1 rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1 text-[0.68rem] font-semibold text-[#ffb3bb] disabled:opacity-40"
+            >
+              {deleting ? <Spinner /> : <TrashIcon width={12} height={12} />} Seçilenleri sil (
+              {selected.length})
+            </button>
+          </div>
+
+          <div className="mt-2 space-y-1.5">
+            {rows.map((row) => {
+              const checked = selected.includes(row.id);
+              const meta = row.meta ?? {};
+              const title = typeof meta.title === "string" ? meta.title : "";
+              return (
+                <label
+                  key={row.id}
+                  className={`flex cursor-pointer items-start gap-2 rounded-xl border px-2.5 py-2 transition ${
+                    checked ? "border-accent/50 bg-accent/8" : "border-line bg-white/3"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setSelected((prev) =>
+                        prev.includes(row.id) ? prev.filter((id) => id !== row.id) : [...prev, row.id],
+                      )
+                    }
+                    className="mt-0.5 accent-[#f97316]"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-white/8 px-1.5 py-0.5 text-[0.58rem] font-bold text-muted">
+                        {KIND_LABELS[row.kind] ?? row.kind}
+                      </span>
+                      <span className="text-[0.68rem] text-accent">@{row.target_username}</span>
+                      <span className="text-[0.6rem] text-muted-2">{formatDate(row.created_at)}</span>
+                    </span>
+                    {title && <span className="mt-0.5 block truncate text-[0.76rem] font-semibold">{title}</span>}
+                    <span className="mt-0.5 block line-clamp-2 text-[0.7rem] text-muted-2">{row.body}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Anket                                                              */
+/* ------------------------------------------------------------------ */
+
+function SurveyPanel({
+  client,
+  call,
+  busy,
+  setBusy,
+  setNotice,
+  setError,
+}: {
+  client: Supa;
+  call: CallFn;
+  busy: string | null;
+  setBusy: (value: string | null) => void;
+  setNotice: (value: string | null) => void;
+  setError: (value: string | null) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [options, setOptions] = useState<string[]>(["", ""]);
+  const [images, setImages] = useState<string[]>([]);
+  const [minutes, setMinutes] = useState(1440);
+  const [allUsers, setAllUsers] = useState(true);
+  const [tags, setTags] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [list, setList] = useState<SurveyRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [report, setReport] = useState<SurveyReport | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const data = await call<SurveyRow[]>("bot_surveys_list");
+    setList(data ?? []);
+    setLoading(false);
+  }, [call]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  function setOption(index: number, value: string) {
+    setOptions((prev) => prev.map((item, i) => (i === index ? value : item)));
+  }
+
+  async function create() {
+    setNotice(null);
+    setError(null);
+    setLocalError(null);
+    const clean = options.map((item) => item.trim()).filter(Boolean);
+    if (!title.trim()) return setLocalError("Anket başlığı gerekli.");
+    if (clean.length < 2) return setLocalError("En az 2 seçenek gir.");
+    if (clean.length > 6) return setLocalError("En fazla 6 seçenek girebilirsin.");
+    if (!allUsers && tags.length === 0) return setLocalError("Tag seçmelisin.");
+
+    setBusy("survey");
+    const id = await call<string>("bot_survey_create", {
+      p_title: title.trim(),
+      p_body: body,
+      p_images: images,
+      p_options: clean,
+      p_minutes: minutes,
+      p_tags: allUsers ? [] : tags,
+    });
+    setBusy(null);
+    if (!id) return;
+    setNotice("Anket oluşturuldu ve seçilen kişilere gönderildi.");
+    setTitle("");
+    setBody("");
+    setOptions(["", ""]);
+    setImages([]);
+    setAllUsers(true);
+    setTags([]);
+    void load();
+  }
+
+  async function openReport(id: string) {
+    setError(null);
+    const data = await call<SurveyReport>("bot_survey_report", { p_survey: id });
+    if (data) setReport(data);
+  }
+
+  async function finalize(id: string) {
+    const count = await call<number>("bot_survey_finalize", { p_survey: id });
+    if (count === null) return;
+    setNotice(count > 0 ? `${count} kişiye sonuç mesajı gönderildi.` : "Süre dolmadı ya da sonuç zaten gönderildi.");
+    void load();
+  }
+
+  async function remove(id: string) {
+    if (!client) return;
+    const { error: rpcError } = await client.rpc("bot_survey_delete", { p_survey: id });
+    if (rpcError) return setError(rpcError.message);
+    setNotice("Anket ve mesajları silindi.");
+    setReport(null);
+    void load();
+  }
+
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="card p-4">
+        <h3 className="text-sm font-bold">Yeni Anket</h3>
+        <p className="mt-1 text-[0.68rem] text-muted-2">
+          Anket Lumi Bot sohbetine düşer; süre bitince sonuçlar otomatik mesaj olarak gider.
+        </p>
+
+        <input
+          className="field mt-3 text-[0.82rem]"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          maxLength={120}
+          placeholder="Anket başlığı"
+        />
+        <textarea
+          className="field mt-2 resize-y text-[0.82rem] leading-relaxed"
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          rows={3}
+          maxLength={1000}
+          placeholder="Anket açıklaması (istersen boş bırak)"
+        />
+
+        <div className="mt-3">
+          <p className="text-[0.7rem] font-semibold text-muted">Seçenekler (2–6)</p>
+          <div className="mt-1.5 space-y-1.5">
+            {options.map((option, index) => (
+              <div key={index} className="flex gap-1.5">
+                <input
+                  className="field h-9 flex-1 text-[0.78rem]"
+                  value={option}
+                  onChange={(event) => setOption(index, event.target.value)}
+                  maxLength={80}
+                  placeholder={`${index + 1}. seçenek`}
+                />
+                {options.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setOptions((prev) => prev.filter((_, i) => i !== index))}
+                    className="grid h-9 w-9 place-items-center rounded-lg border border-line text-muted"
+                    aria-label="Seçeneği kaldır"
+                  >
+                    <TrashIcon width={13} height={13} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          {options.length < 6 && (
+            <button
+              type="button"
+              onClick={() => setOptions((prev) => [...prev, ""])}
+              className="mt-1.5 text-[0.7rem] font-semibold text-accent"
+            >
+              + Seçenek ekle
+            </button>
+          )}
+        </div>
+
+        <div className="mt-3">
+          <p className="text-[0.7rem] font-semibold text-muted">Görseller (en fazla 3, isteğe bağlı)</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            {images.map((src) => (
+              <span key={src} className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={src} alt="" className="h-14 w-20 rounded-lg object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setImages((prev) => prev.filter((item) => item !== src))}
+                  className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-danger text-[0.6rem] font-bold text-white"
+                  aria-label="Görseli kaldır"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {images.length < 3 && (
+              <label className="grid h-14 w-20 cursor-pointer place-items-center rounded-lg border border-dashed border-line text-[0.62rem] text-muted-2">
+                {uploading ? <Spinner /> : "+ Görsel"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (!file || !client) return;
+                    setUploading(true);
+                    const url = await uploadBotImage(client, file, setLocalError);
+                    setUploading(false);
+                    if (url) setImages((prev) => [...prev, url]);
+                  }}
+                />
+              </label>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <label className="text-[0.7rem] font-semibold text-muted">
+            Süre
+            <select
+              className="field mt-1 h-9 text-[0.78rem]"
+              value={minutes}
+              onChange={(event) => setMinutes(Number(event.target.value))}
+            >
+              {DURATIONS.map((duration) => (
+                <option key={duration.minutes} value={duration.minutes}>
+                  {duration.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="text-[0.7rem] font-semibold text-muted">
+            Kime
+            <div className="mt-1 flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAllUsers(true)}
+                className={`chip ${allUsers ? "chip-active" : ""}`}
+              >
+                Herkese
+              </button>
+              <button
+                type="button"
+                onClick={() => setAllUsers(false)}
+                className={`chip ${!allUsers ? "chip-active" : ""}`}
+              >
+                Tag'lere
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {!allUsers && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {TAG_OPTIONS.map((tag) => (
+              <button
+                key={tag.key}
+                type="button"
+                onClick={() =>
+                  setTags((prev) =>
+                    prev.includes(tag.key) ? prev.filter((item) => item !== tag.key) : [...prev, tag.key],
+                  )
+                }
+                className={`rounded-full border px-2.5 py-1 text-[0.68rem] font-semibold ${
+                  tags.includes(tag.key)
+                    ? "border-accent/60 bg-accent/15 text-accent"
+                    : "border-line bg-white/4 text-muted"
+                }`}
+              >
+                {tag.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {localError && <p className="mt-2 text-[0.7rem] text-danger">{localError}</p>}
+
+        <button
+          type="button"
+          onClick={() => void create()}
+          disabled={busy === "survey"}
+          className="btn btn-primary mt-3 h-10 w-full text-sm"
+        >
+          {busy === "survey" ? <Spinner /> : "Anketi Gönder"}
+        </button>
+      </div>
+
+      <div className="card p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold">Anketler</h3>
+          <button type="button" onClick={() => void load()} className="btn btn-ghost h-8 px-2.5 text-[0.68rem]">
+            Yenile
+          </button>
+        </div>
+
+        {loading ? (
+          <p className="py-6 text-center text-xs text-muted-2">Yükleniyor…</p>
+        ) : list.length === 0 ? (
+          <p className="py-6 text-center text-xs text-muted-2">Henüz anket yok.</p>
+        ) : (
+          <div className="mt-2 space-y-1.5">
+            {list.map((item) => {
+              const open = new Date(item.ends_at).getTime() > Date.now();
+              return (
+                <div key={item.id} className="rounded-xl border border-line bg-white/3 p-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 flex-1 text-[0.8rem] font-semibold">{item.title}</p>
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[0.58rem] font-bold ${
+                        open ? "bg-mint/15 text-mint" : "bg-white/8 text-muted-2"
+                      }`}
+                    >
+                      {open ? "Açık" : "Bitti"}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[0.64rem] text-muted-2">
+                    {item.votes}/{item.targets} oy · bitiş {formatDate(item.ends_at)}
+                    {item.results_sent ? " · sonuç gönderildi" : ""}
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void openReport(item.id)}
+                      className="rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[0.62rem] font-semibold text-accent"
+                    >
+                      Analiz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void finalize(item.id)}
+                      className="rounded-md border border-line bg-white/4 px-2 py-0.5 text-[0.62rem] font-semibold text-muted"
+                    >
+                      Sonuçları gönder
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void remove(item.id)}
+                      className="rounded-md border border-danger/40 bg-danger/10 px-2 py-0.5 text-[0.62rem] font-semibold text-[#ffb3bb]"
+                    >
+                      Sil
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {report && <SurveyAnalysis report={report} onClose={() => setReport(null)} />}
+    </div>
+  );
+}
+
+function SurveyAnalysis({ report, onClose }: { report: SurveyReport; onClose: () => void }) {
+  const total = report.voters.length;
+  const counts = report.options.map(
+    (_, index) => report.voters.filter((voter) => voter.option_index === index).length,
+  );
+  const tagGroups: { key: string; label: string; voters: Voter[] }[] = [
+    { key: "all", label: "Tümü", voters: report.voters },
+    {
+      key: "vip",
+      label: "VIP",
+      voters: report.voters.filter((voter) => voter.tags.includes("vip")),
+    },
+    {
+      key: "premium",
+      label: "Premium",
+      voters: report.voters.filter((voter) => voter.tags.includes("premium")),
+    },
+    {
+      key: "verified_seller",
+      label: "Onaylı Satıcı",
+      voters: report.voters.filter(
+        (voter) => voter.tags.includes("verified_seller") || voter.tags.includes("verified"),
+      ),
+    },
+    {
+      key: "moderator",
+      label: "Moderatör",
+      voters: report.voters.filter((voter) => voter.role === "moderator"),
+    },
+    {
+      key: "owner",
+      label: "Kurucu",
+      voters: report.voters.filter((voter) => voter.role === "owner"),
+    },
+  ];
+
+  return (
+    <div className="card p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-[0.62rem] font-bold uppercase tracking-wider text-accent">Anket analizi</p>
+          <h3 className="text-sm font-bold">{report.title}</h3>
+          <p className="mt-0.5 text-[0.64rem] text-muted-2">
+            {total} oy · {report.targets} kişiye gönderildi · {report.results_sent ? "sonuç gönderildi" : "sonuç bekliyor"}
+          </p>
+        </div>
+        <button type="button" onClick={onClose} className="btn btn-ghost h-8 px-2.5 text-[0.68rem]">
+          Kapat
+        </button>
+      </div>
+
+      <div className="mt-3 space-y-2">
+        {report.options.map((option, index) => {
+          const count = counts[index];
+          const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+          return (
+            <div key={`${option}-${index}`}>
+              <div className="flex items-center justify-between text-[0.74rem]">
+                <span className="font-medium">{option}</span>
+                <span className="font-bold text-accent">
+                  {count} oy · %{pct}
+                </span>
+              </div>
+              <div className="mt-0.5 h-2 overflow-hidden rounded-full bg-white/8">
+                <div className="h-full rounded-full bg-gradient-to-r from-[#f97316] to-[#f59e0b]" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <h4 className="mt-4 text-[0.76rem] font-bold">Tag kırılımı</h4>
+      <div className="mt-1.5 overflow-x-auto">
+        <table className="w-full min-w-[420px] text-left text-[0.68rem]">
+          <thead className="text-muted-2">
+            <tr>
+              <th className="py-1 pr-2 font-semibold">Tag</th>
+              <th className="py-1 pr-2 font-semibold">Kişi</th>
+              {report.options.map((option, index) => (
+                <th key={index} className="py-1 pr-2 font-semibold">
+                  {option.length > 14 ? `${option.slice(0, 14)}…` : option}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {tagGroups.map((group) => {
+              const groupTotal = group.voters.length;
+              return (
+                <tr key={group.key} className="border-t border-line/60">
+                  <td className="py-1.5 pr-2 font-semibold">{group.label}</td>
+                  <td className="py-1.5 pr-2 text-muted-2">{groupTotal}</td>
+                  {report.options.map((_, index) => {
+                    const count = group.voters.filter((voter) => voter.option_index === index).length;
+                    const pct = groupTotal > 0 ? Math.round((count / groupTotal) * 100) : 0;
+                    return (
+                      <td key={index} className="py-1.5 pr-2">
+                        {count} · %{pct}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <h4 className="mt-4 text-[0.76rem] font-bold">Oy verenler</h4>
+      <div className="mt-1.5 max-h-64 space-y-1 overflow-y-auto">
+        {report.voters.length === 0 ? (
+          <p className="text-[0.68rem] text-muted-2">Henüz oy yok.</p>
+        ) : (
+          report.voters.map((voter) => (
+            <div
+              key={voter.user_id}
+              className="flex items-center justify-between rounded-lg border border-line bg-white/3 px-2 py-1 text-[0.68rem]"
+            >
+              <span className="min-w-0 truncate">
+                @{voter.username}
+                {voter.role === "owner" ? " · kurucu" : voter.role === "moderator" ? " · mod" : ""}
+              </span>
+              <span className="shrink-0 text-muted-2">
+                {report.options[voter.option_index] ?? "-"}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Drop Gift                                                          */
+/* ------------------------------------------------------------------ */
+
+function GiftPanel({
+  client,
+  call,
+  busy,
+  setBusy,
+  setNotice,
+  setError,
+}: {
+  client: Supa;
+  call: CallFn;
+  busy: string | null;
+  setBusy: (value: string | null) => void;
+  setNotice: (value: string | null) => void;
+  setError: (value: string | null) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [winners, setWinners] = useState(1);
+  const [reward, setReward] = useState({ vip: false, premium: false, moderator: false });
+  const [frames, setFrames] = useState<string[]>([]);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [list, setList] = useState<GiftRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const data = await call<GiftRow[]>("bot_gifts_list");
+    setList(data ?? []);
+    setLoading(false);
+  }, [call]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function create() {
+    setNotice(null);
+    setError(null);
+    setLocalError(null);
+    if (!title.trim()) return setLocalError("Başlık gerekli.");
+    if (winners < 1) return setLocalError("En az 1 kişi olmalı.");
+    if (!reward.vip && !reward.premium && !reward.moderator && frames.length === 0) {
+      return setLocalError("En az bir ödül seç.");
+    }
+    setBusy("gift");
+    const id = await call<string>("bot_gift_create", {
+      p_title: title.trim(),
+      p_body: body,
+      p_winners: winners,
+      p_reward: { ...reward, frames },
+    });
+    setBusy(null);
+    if (!id) return;
+    setNotice("Drop Gift herkese gönderildi.");
+    setTitle("");
+    setBody("");
+    setWinners(1);
+    setReward({ vip: false, premium: false, moderator: false });
+    setFrames([]);
+    void load();
+  }
+
+  async function remove(id: string) {
+    if (!client) return;
+    const { error: rpcError } = await client.rpc("bot_gift_delete", { p_gift: id });
+    if (rpcError) return setError(rpcError.message);
+    setNotice("Drop Gift ve mesajı silindi.");
+    void load();
+  }
+
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="card p-4">
+        <h3 className="text-sm font-bold">Drop Gift Gönder</h3>
+        <p className="mt-1 text-[0.68rem] text-muted-2">
+          Herkese gider. İlk yakalayan kazanır, ödül otomatik tanımlanır. Kişi başı tek tık.
+        </p>
+
+        <input
+          className="field mt-3 text-[0.82rem]"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          maxLength={120}
+          placeholder="Başlık (örn. Hafta sonu sürprizi)"
+        />
+        <textarea
+          className="field mt-2 resize-y text-[0.82rem] leading-relaxed"
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          rows={3}
+          maxLength={800}
+          placeholder="Açıklama…"
+        />
+
+        <p className="mt-3 text-[0.7rem] font-semibold text-muted">Ödüller</p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {[
+            { key: "premium" as const, label: "Premium" },
+            { key: "vip" as const, label: "VIP" },
+            { key: "moderator" as const, label: "Moderatör" },
+          ].map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setReward((prev) => ({ ...prev, [item.key]: !prev[item.key] }))}
+              className={`rounded-full border px-2.5 py-1 text-[0.68rem] font-semibold ${
+                reward[item.key]
+                  ? "border-[#f59e0b]/60 bg-[#f59e0b]/15 text-[#fcd34d]"
+                  : "border-line bg-white/4 text-muted"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <p className="mt-2 text-[0.7rem] font-semibold text-muted">Çerçeve (birden fazla seçilebilir)</p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {FRAME_OPTIONS.map((frame) => (
+            <button
+              key={frame.key}
+              type="button"
+              onClick={() =>
+                setFrames((prev) =>
+                  prev.includes(frame.key) ? prev.filter((item) => item !== frame.key) : [...prev, frame.key],
+                )
+              }
+              className={`rounded-full border px-2.5 py-1 text-[0.68rem] font-semibold ${
+                frames.includes(frame.key)
+                  ? "border-[#a855f7]/60 bg-[#a855f7]/15 text-[#d8b4fe]"
+                  : "border-line bg-white/4 text-muted"
+              }`}
+            >
+              {frame.label} çerçevesi
+            </button>
+          ))}
+        </div>
+
+        <label className="mt-3 block text-[0.7rem] font-semibold text-muted">
+          Kaç kişiye verilecek
+          <input
+            type="number"
+            min={1}
+            max={5000}
+            value={winners}
+            onChange={(event) => setWinners(Math.max(1, Number(event.target.value) || 1))}
+            className="field mt-1 h-9 w-28 text-[0.8rem]"
+          />
+        </label>
+
+        {localError && <p className="mt-2 text-[0.7rem] text-danger">{localError}</p>}
+
+        <button
+          type="button"
+          onClick={() => void create()}
+          disabled={busy === "gift"}
+          className="btn btn-primary mt-3 h-10 w-full text-sm"
+        >
+          {busy === "gift" ? <Spinner /> : "Drop Gifti Gönder"}
+        </button>
+      </div>
+
+      <div className="card p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold">Drop Giftler</h3>
+          <button type="button" onClick={() => void load()} className="btn btn-ghost h-8 px-2.5 text-[0.68rem]">
+            Yenile
+          </button>
+        </div>
+        {loading ? (
+          <p className="py-6 text-center text-xs text-muted-2">Yükleniyor…</p>
+        ) : list.length === 0 ? (
+          <p className="py-6 text-center text-xs text-muted-2">Henüz drop gift yok.</p>
+        ) : (
+          <div className="mt-2 space-y-1.5">
+            {list.map((item) => (
+              <div key={item.id} className="rounded-xl border border-line bg-white/3 p-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 flex-1 text-[0.8rem] font-semibold">{item.title}</p>
+                  <span className="shrink-0 rounded-full bg-[#f59e0b]/15 px-1.5 py-0.5 text-[0.58rem] font-bold text-[#fcd34d]">
+                    {item.remaining > 0 ? `${item.remaining} kaldı` : "Tükendi"}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[0.64rem] text-muted-2">
+                  {item.claims}/{item.winners} kazanan · {formatDate(item.created_at)}
+                </p>
+                <div className="mt-1.5 flex items-center justify-between">
+                  <span className="flex items-center gap-1 text-[0.62rem] text-muted-2">
+                    <UsersIcon width={11} height={11} /> {item.claims} kişi yakaladı
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void remove(item.id)}
+                    className="rounded-md border border-danger/40 bg-danger/10 px-2 py-0.5 text-[0.62rem] font-semibold text-[#ffb3bb]"
+                  >
+                    Sil
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

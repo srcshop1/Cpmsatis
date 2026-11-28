@@ -335,6 +335,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase || !user) return;
     if (user.providers?.length === 0) return;
     void supabase.rpc("bot_ensure_conversation").then(() => undefined);
+    void supabase.rpc("bot_survey_sync").then(() => undefined);
   }, [supabase, user]);
 
   const signOut = useCallback(async () => {
