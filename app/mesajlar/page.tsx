@@ -4,8 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { BOT_ID } from "@/lib/bot";
-import { FramedAvatar, StaffBadge, TagBadge } from "@/components/user-badge";
-import { visibleTags } from "@/lib/badges";
+import { CompactTagList, FramedAvatar } from "@/components/user-badge";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { CheckIcon, MessageIcon, PlusIcon, TrashIcon } from "@/components/icons";
@@ -251,11 +250,13 @@ export default function MessagesPage() {
                           </svg>
                         </span>
                       )}
-                      {other &&
-                        visibleTags(peerTags[other.id] ?? []).slice(0, 2).map((tag) => (
-                          <TagBadge key={tag} tag={tag} small />
-                        ))}
-                      {other?.staff_tag && <StaffBadge tag={other.staff_tag} small />}
+                      {other && (
+                        <CompactTagList
+                          staffTag={other.staff_tag}
+                          tags={peerTags[other.id] ?? []}
+                          small
+                        />
+                      )}
                       {conversation.blocked && (
                         <span className="badge border border-danger/30 bg-danger/10 text-[0.55rem] text-danger">
                           engelli

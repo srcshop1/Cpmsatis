@@ -26,7 +26,6 @@ import {
 import { ListingCard } from "@/components/listing-card";
 import { Price } from "@/components/price";
 import { ImageViewer } from "@/components/image-viewer";
-import { visibleTags } from "@/lib/badges";
 import { formatPriceLabel } from "@/lib/catalog";
 import {
   LISTING_LIFETIME_DAYS,
@@ -48,7 +47,7 @@ import {
   type Listing,
   type ListingSeller,
 } from "@/lib/listings";
-import { FramedAvatar, StaffBadge, TagBadge, VerifiedBadge } from "@/components/user-badge";
+import { FramedAvatar, ProfileTagList } from "@/components/user-badge";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { averageReviews, loadReviews, type Review, type ReviewAverages } from "@/lib/sales";
@@ -691,11 +690,12 @@ export function ListingDetailClient() {
                 </Link>
 
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  {seller?.verified_seller && <VerifiedBadge small />}
-                  {visibleTags(sellerTags).map((tag) => (
-                    <TagBadge key={tag} tag={tag} small />
-                  ))}
-                  {seller?.staff_tag && <StaffBadge tag={seller.staff_tag} small />}
+                  <ProfileTagList
+                    staffTag={seller?.staff_tag}
+                    verifiedSeller={seller?.verified_seller}
+                    tags={sellerTags}
+                    small
+                  />
                 </div>
 
                 <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.68rem] text-muted-2">

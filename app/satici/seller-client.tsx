@@ -17,8 +17,7 @@ import {
   WhatsAppIcon,
 } from "@/components/icons";
 import { ListingCard } from "@/components/listing-card";
-import { FramedAvatar, StaffBadge, TagBadge, VerifiedBadge } from "@/components/user-badge";
-import { visibleTags } from "@/lib/badges";
+import { FramedAvatar, ProfileTagList } from "@/components/user-badge";
 import {
   loadExpiredListings,
   loadResponseMinutes,
@@ -237,11 +236,12 @@ export function SellerShowcaseClient() {
               />
               <h1 className="mt-2 flex flex-wrap items-center gap-1.5 text-lg font-extrabold">
                 @{profile.username}
-                {profile.verified_seller && <VerifiedBadge small />}
-                {visibleTags(tags).map((tag) => (
-                  <TagBadge key={tag} tag={tag} small />
-                ))}
-                {profile.staff_tag && <StaffBadge tag={profile.staff_tag} small />}
+                <ProfileTagList
+                  staffTag={profile.staff_tag}
+                  verifiedSeller={profile.verified_seller}
+                  tags={tags}
+                  small
+                />
               </h1>
 
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[0.7rem] text-muted-2">
