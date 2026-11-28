@@ -93,6 +93,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error = retry.error;
       }
 
+      // Profil satırı yoksa (Google ile açılmış hesap) kendiliğinden oluştur
+      if (!error && !data) {
+        await supabase.rpc("ensure_my_profile");
+        const retryProfile = await supabase
+          .from("profiles")
+          .select(
+            "username, avatar_url, rating, sales_count, review_count, verified_seller, equipped_frame, staff_tag",
+          )
+          .eq("id", authUser.id)
+          .maybeSingle();
+        data = retryProfile.data as typeof data;
+      }
+
       if (error || !data) return fallback;
 
       void supabase
