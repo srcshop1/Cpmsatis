@@ -25,6 +25,7 @@ type Profile = {
   banned_until?: string | null;
   ban_reason?: string | null;
   bio: string | null;
+  is_bot?: boolean | null;
   last_seen_at: string | null;
   created_at: string;
 };
@@ -260,6 +261,40 @@ export function MemberDetail({
   }
 
   const profile = detail?.profile;
+
+  if (profile?.is_bot) {
+    return (
+      <div className="fixed inset-0 z-[95] flex items-end justify-center sm:items-center">
+        <button
+          type="button"
+          className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+          onClick={onClose}
+          aria-label="Kapat"
+        />
+        <div className="animate-pop relative w-full max-w-md rounded-t-2xl border border-line bg-surface p-5 sm:rounded-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-base font-bold">Bot hesabı</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="grid h-8 w-8 place-items-center rounded-lg text-muted-2 hover:bg-white/5 hover:text-text"
+              aria-label="Kapat"
+            >
+              ✕
+            </button>
+          </div>
+          <p className="mt-2 text-[0.8rem] leading-relaxed text-muted">
+            <b>@{profile.username}</b> sistem botudur. Bilgileri düzenlenemez, banlanamaz, başarılı
+            işlem/değerlendirme sayıları değiştirilemez. Botu yönetmek için{" "}
+            <b>Bot Yönetimi</b> sekmesini kullan.
+          </p>
+          <button type="button" onClick={onClose} className="btn btn-ghost mt-4 h-10 w-full text-sm">
+            Kapat
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[95] flex items-end justify-center sm:items-center">

@@ -12,6 +12,7 @@ export type MemberHit = {
   sales_count: number | null;
   verified_seller: boolean | null;
   staff_tag: string | null;
+  is_bot?: boolean | null;
 };
 
 /** Kullanıcı adı veya e-posta ile üye arar, seçileni döndürür. */
@@ -44,7 +45,7 @@ export function MemberSearch({
     const timer = setTimeout(async () => {
       const { data, error } = await supabase
         .from("profiles")
-        .select("id, username, email, sales_count, verified_seller, staff_tag")
+        .select("id, username, email, sales_count, verified_seller, staff_tag, is_bot")
         .or(`username.ilike.%${value}%,email.ilike.%${value}%`)
         .order("username", { ascending: true })
         .limit(8);
@@ -59,11 +60,13 @@ export function MemberSearch({
           .order("username", { ascending: true })
           .limit(8);
         if (cancelled) return;
-        const rows = (retry.data ?? []) as unknown as MemberHit[];
+        const rows = ((retry.data ?? []) as unknown as MemberHit[]).filter(
+          (row) => !row.is_bot,
+        );
         setHits(rows);
         setEmpty(rows.length === 0);
       } else {
-        const rows = (data ?? []) as unknown as MemberHit[];
+        const rows = ((data ?? []) as unknown as MemberHit[]).filter((row) => !row.is_bot);
         setHits(rows);
         setEmpty(rows.length === 0);
       }
