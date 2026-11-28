@@ -603,3 +603,11 @@ body {
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/* Form alanlarında ikon/buton boşluğu (.field padding'i utilities'i ezdiği için) */
+.field.pl-11 {
+  padding-left: 2.75rem;
+}
+.field.pr-11 {
+  padding-right: 2.75rem;
+}

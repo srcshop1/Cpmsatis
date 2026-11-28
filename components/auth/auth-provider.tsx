@@ -330,6 +330,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [supabase, buildUser],
   );
 
+  // Bot sohbetini hazırla (hoş geldin mesajı + sohbet kaydı)
+  useEffect(() => {
+    if (!supabase || !user) return;
+    if (user.providers?.length === 0) return;
+    void supabase.rpc("bot_ensure_conversation").then(() => undefined);
+  }, [supabase, user]);
+
   const signOut = useCallback(async () => {
     if (supabase) {
       await supabase.auth.signOut();

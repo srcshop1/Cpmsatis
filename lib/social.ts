@@ -13,6 +13,7 @@ export type ProfileMini = {
   verified_seller: boolean | null;
   staff_tag: string | null;
   equipped_frame: string | null;
+  is_bot?: boolean | null;
   last_seen_at: string | null;
 };
 
@@ -88,7 +89,7 @@ export async function loadProfileMini(
   const map = new Map<string, ProfileMini>();
   if (ids.length === 0) return map;
   const columns =
-    "id, username, avatar_url, sales_count, rating, review_count, verified_seller, staff_tag, equipped_frame, last_seen_at";
+    "id, username, avatar_url, sales_count, rating, review_count, verified_seller, staff_tag, equipped_frame, last_seen_at, is_bot";
 
   let { data, error } = await supabase.from("profiles").select(columns).in("id", ids);
 
@@ -96,7 +97,9 @@ export async function loadProfileMini(
   if (error) {
     const retry = await supabase
       .from("profiles")
-      .select("id, username, avatar_url, sales_count, rating, review_count, verified_seller, last_seen_at")
+      .select(
+        "id, username, avatar_url, sales_count, rating, review_count, verified_seller, last_seen_at, is_bot",
+      )
       .in("id", ids);
     data = retry.data as typeof data;
   }

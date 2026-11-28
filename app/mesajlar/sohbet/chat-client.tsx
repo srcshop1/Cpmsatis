@@ -101,6 +101,7 @@ export function ChatClient() {
   const [conversation, setConversation] = useState<ConversationRow | null>(null);
   const [other, setOther] = useState<ProfileMini | null>(null);
   const [otherTags, setOtherTags] = useState<string[]>([]);
+  const isBot = Boolean(other?.is_bot);
   const [messages, setMessages] = useState<Message[]>([]);
   const [listing, setListing] = useState<{ id: string; title: string; price: number; images: string[] | null } | null>(null);
   const [imageViewer, setImageViewer] = useState<string | null>(null);
@@ -335,6 +336,11 @@ export function ChatClient() {
   }, [messages.length]);
 
   async function handleSend() {
+    if (isBot) {
+      setError("Lumi Bot'a mesaj gönderemezsin.");
+      return;
+    }
+
     if (!supabase || !user) return;
     // Küfür engellenmez, sansürlenerek gönderilir
     const body = censorProfanity(draft.trim());
@@ -950,7 +956,17 @@ export function ChatClient() {
           </div>
         )}
 
-        <div className="mt-2 flex items-end gap-2 pb-2">
+        {isBot ? (
+          <div className="mt-2 rounded-xl border border-[#8b5cf6]/30 bg-[#8b5cf6]/8 px-3.5 py-3 text-center">
+            <p className="text-[0.75rem] font-semibold text-[#d8c7ff]">🤖 Lumi Bot bir bot hesabıdır</p>
+            <p className="mt-1 text-[0.7rem] leading-relaxed text-muted-2">
+              Bu sohbete mesaj gönderemezsin. Bot sana hoş geldin mesajı, duyuru, anket ve hediye
+              gönderir. Sorun için Diğer → Destek.
+            </p>
+          </div>
+        ) : null}
+
+        <div className={`mt-2 flex items-end gap-2 pb-2 ${isBot ? "hidden" : ""}`}>
           <button
             type="button"
             onClick={() => setPlusOpen((prev) => !prev)}
