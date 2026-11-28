@@ -72,6 +72,30 @@ function rewardChips(reward: Record<string, unknown> | null): string[] {
   return chips;
 }
 
+function BotLinkButton({ value }: { value: unknown }) {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as { label?: unknown; url?: unknown; color?: unknown };
+  const label = typeof raw.label === "string" ? raw.label.trim() : "";
+  const url = typeof raw.url === "string" ? raw.url.trim() : "";
+  if (!label || !url) return null;
+  if (!/^(https?:\/\/|\/)/i.test(url)) return null;
+  const color =
+    typeof raw.color === "string" && /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : "#f97316";
+  const external = !url.startsWith("/");
+
+  return (
+    <a
+      href={url}
+      target={external ? "_blank" : undefined}
+      rel={external ? "noopener noreferrer" : undefined}
+      style={{ backgroundColor: color }}
+      className="mt-2 block w-full rounded-lg px-3 py-2.5 text-center text-[0.8rem] font-extrabold text-white shadow-sm transition active:scale-[0.99]"
+    >
+      {label}
+    </a>
+  );
+}
+
 export function BotMessageCard({ message }: { message: BotCardMessage }) {
   const client = getSupabaseBrowserClient();
   const meta = (message.meta ?? {}) as Record<string, unknown>;
@@ -170,11 +194,13 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
           ) : null}
           {str(meta.html) ? (
             <RichContent html={str(meta.html)} className="mt-1.5 text-[0.8rem] leading-relaxed text-muted" />
-          ) : (
+          ) : message.body && message.body !== "Duyuru" ? (
             <p className="mt-1.5 whitespace-pre-line text-[0.8rem] leading-relaxed text-muted">
               {message.body}
             </p>
-          )}
+          ) : null}
+
+          <BotLinkButton value={meta.button} />
         </div>
       </div>
     );
