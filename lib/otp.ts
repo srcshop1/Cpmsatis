@@ -3,7 +3,7 @@
 /**
  * E-posta kodu gönderimlerinde spam/abuse koruması.
  * Kurallar (tarayıcı bazlı):
- *  - İki gönderim arası en az 45 saniye
+ *  - İki gönderim arası en az 180 saniye (3 dakika)
  *  - 10 dakikada en fazla 3 gönderim → 30 dakika kilit
  *  - 24 saatte en fazla 6 gönderim → 12 saat kilit
  */
@@ -15,7 +15,7 @@ type Store = Record<string, Entry>;
 
 const STORAGE_KEY = "cpms_otp_guard";
 
-const MIN_GAP_MS = 45_000;
+const MIN_GAP_MS = 180_000;
 const WINDOW_MS = 10 * 60_000;
 const WINDOW_MAX = 3;
 const LOCK_MS = 30 * 60_000;

@@ -10,5 +10,6 @@ Disallow: /Cpmsatis/favoriler/
 Disallow: /Cpmsatis/oauth/
 Disallow: /Cpmsatis/sifre-yenile/
 Disallow: /Cpmsatis/sifre-sifirla/
+Disallow: /Cpmsatis/hesap-sil/
 
 Sitemap: https://srcshop1.github.io/Cpmsatis/sitemap.xml

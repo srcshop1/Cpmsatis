@@ -26,6 +26,7 @@ export default function robots(): MetadataRoute.Robots {
           `${BASE}/oauth/`,
           `${BASE}/sifre-yenile/`,
           `${BASE}/sifre-sifirla/`,
+          `${BASE}/hesap-sil/`,
         ],
       },
     ],
