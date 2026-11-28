@@ -12,7 +12,7 @@ import { CheckIcon, TrashIcon, UsersIcon } from "@/components/icons";
 /*  Tipler                                                             */
 /* ------------------------------------------------------------------ */
 
-type SubTab = "dm" | "sent" | "survey" | "gift" | "profile";
+type SubTab = "dm" | "sent" | "survey" | "question" | "gift" | "profile";
 
 type BotMessageRow = {
   id: string;
@@ -51,6 +51,33 @@ type SurveyReport = {
   results_sent: boolean;
   targets: number;
   voters: Voter[];
+};
+
+type QuestionRow = {
+  id: string;
+  title: string;
+  ends_at: string;
+  closed: boolean;
+  targets: number;
+  answers: number;
+  created_at: string;
+};
+
+type QuestionAnswer = {
+  username: string;
+  answer: string;
+  at: string;
+};
+
+type QuestionReport = {
+  id: string;
+  title: string;
+  body: string;
+  ends_at: string;
+  closed: boolean;
+  targets: number;
+  total: number;
+  answers: QuestionAnswer[];
 };
 
 type CampaignRow = {
@@ -155,6 +182,7 @@ export function BotPanel() {
     { key: "dm", label: "DM Gönder" },
     { key: "sent", label: "Gönderilenler" },
     { key: "survey", label: "Anket" },
+    { key: "question", label: "Soru Sor" },
     { key: "gift", label: "Drop Gift" },
     { key: "profile", label: "Bot Profili" },
   ];
@@ -208,6 +236,7 @@ export function BotPanel() {
       {sub === "dm" && <DmComposer client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} clear={clear} />}
       {sub === "sent" && <SentList client={client} call={call} setNotice={setNotice} setError={setError} />}
       {sub === "survey" && <SurveyPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
+      {sub === "question" && <QuestionPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
       {sub === "gift" && <GiftPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
       {sub === "profile" && <BotProfilePanel client={client} call={call} setNotice={setNotice} setError={setError} />}
     </div>
@@ -1221,6 +1250,269 @@ function SurveyAnalysis({ report, onClose }: { report: SurveyReport; onClose: ()
 /* ------------------------------------------------------------------ */
 /*  Drop Gift                                                          */
 /* ------------------------------------------------------------------ */
+
+function QuestionPanel({
+  client,
+  call,
+  busy,
+  setBusy,
+  setNotice,
+  setError,
+}: {
+  client: Supa;
+  call: CallFn;
+  busy: string | null;
+  setBusy: (value: string | null) => void;
+  setNotice: (value: string | null) => void;
+  setError: (value: string | null) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [durationValue, setDurationValue] = useState(24);
+  const [durationUnit, setDurationUnit] = useState<"hour" | "day">("hour");
+  const [allUsers, setAllUsers] = useState(true);
+  const [tags, setTags] = useState<string[]>([]);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [list, setList] = useState<QuestionRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [report, setReport] = useState<QuestionReport | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const data = await call<QuestionRow[]>("bot_questions_list");
+    setList(data ?? []);
+    setLoading(false);
+  }, [call]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function create() {
+    setNotice(null);
+    setError(null);
+    setLocalError(null);
+    if (!title.trim()) return setLocalError("Soru başlığı gerekli.");
+    if (!allUsers && tags.length === 0) return setLocalError("Tag seçmelisin.");
+
+    const minutes = Math.max(
+      5,
+      Math.min(20160, Math.round(durationValue) * (durationUnit === "day" ? 1440 : 60)),
+    );
+    setBusy("question");
+    const id = await call<string>("bot_question_create", {
+      p_title: title.trim(),
+      p_body: body,
+      p_minutes: minutes,
+      p_tags: allUsers ? [] : tags,
+    });
+    setBusy(null);
+    if (!id) return;
+    setNotice("Soru gönderildi. Süre bitince herkese 'süre doldu' mesajı gider.");
+    setTitle("");
+    setBody("");
+    setAllUsers(true);
+    setTags([]);
+    void load();
+  }
+
+  async function openReport(id: string) {
+    setError(null);
+    const data = await call<QuestionReport>("bot_question_report", { p_question: id });
+    if (data) setReport(data);
+  }
+
+  async function remove(id: string) {
+    if (!client) return;
+    const { error: rpcError } = await client.rpc("bot_question_delete", { p_question: id });
+    if (rpcError) return setError(rpcError.message);
+    setNotice("Soru ve mesajları silindi.");
+    setReport(null);
+    void load();
+  }
+
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="card p-4">
+        <h3 className="text-sm font-bold">Yeni Soru</h3>
+        <p className="mt-1 text-[0.68rem] text-muted-2">
+          Soru Lumi Bot sohbetine düşer. Kişi kendi cevabını yazar; süre bitince bottan
+          &quot;süre doldu&quot; mesajı gider.
+        </p>
+
+        <input
+          className="field mt-3 text-[0.82rem]"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          maxLength={120}
+          placeholder="Soru başlığı"
+        />
+        <div className="mt-2">
+          <RichEditor
+            value={body}
+            onChange={setBody}
+            placeholder="Açıklama (istersen boş bırak)"
+            minHeightClass="min-h-24"
+          />
+        </div>
+
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="text-[0.7rem] font-semibold text-muted">
+            Süre
+            <div className="mt-1 flex gap-1.5">
+              <input
+                type="number"
+                min={1}
+                max={336}
+                value={durationValue}
+                onChange={(event) => setDurationValue(Number(event.target.value) || 1)}
+                className="field h-9 w-20 text-[0.78rem]"
+                aria-label="Soru süresi"
+              />
+              <select
+                className="field h-9 flex-1 text-[0.78rem]"
+                value={durationUnit}
+                onChange={(event) => setDurationUnit(event.target.value as "hour" | "day")}
+                aria-label="Süre birimi"
+              >
+                <option value="hour">saat</option>
+                <option value="day">gün</option>
+              </select>
+            </div>
+          </div>
+          <div className="text-[0.7rem] font-semibold text-muted">
+            Kime
+            <div className="mt-1 flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAllUsers(true)}
+                className={`chip ${allUsers ? "chip-active" : ""}`}
+              >
+                Herkese
+              </button>
+              <button
+                type="button"
+                onClick={() => setAllUsers(false)}
+                className={`chip ${!allUsers ? "chip-active" : ""}`}
+              >
+                Tag&apos;lere
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {!allUsers && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {TAG_OPTIONS.map((tag) => (
+              <button
+                key={tag.key}
+                type="button"
+                onClick={() =>
+                  setTags((prev) =>
+                    prev.includes(tag.key) ? prev.filter((item) => item !== tag.key) : [...prev, tag.key],
+                  )
+                }
+                className={`rounded-full border px-2.5 py-1 text-[0.68rem] font-semibold ${
+                  tags.includes(tag.key)
+                    ? "border-accent/60 bg-accent/15 text-accent"
+                    : "border-line bg-white/4 text-muted"
+                }`}
+              >
+                {tag.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {localError && <p className="mt-2 text-[0.7rem] text-danger">{localError}</p>}
+
+        <button
+          type="button"
+          onClick={() => void create()}
+          disabled={busy === "question"}
+          className="btn btn-primary mt-3 h-10 w-full text-sm"
+        >
+          {busy === "question" ? <Spinner /> : "Soruyu Gönder"}
+        </button>
+      </div>
+
+      <div className="card p-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold">Sorular</h3>
+          <button type="button" onClick={() => void load()} className="btn btn-ghost h-8 px-2.5 text-[0.68rem]">
+            Yenile
+          </button>
+        </div>
+
+        {loading ? (
+          <p className="py-6 text-center text-xs text-muted-2">Yükleniyor…</p>
+        ) : list.length === 0 ? (
+          <p className="py-6 text-center text-xs text-muted-2">Henüz soru yok.</p>
+        ) : (
+          <div className="mt-2 space-y-1.5">
+            {list.map((item) => {
+              const open = !item.closed && new Date(item.ends_at).getTime() > Date.now();
+              const shown = report?.id === item.id ? report : null;
+              return (
+                <div key={item.id} className="rounded-xl border border-line bg-white/3 p-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 flex-1 text-[0.8rem] font-semibold">{item.title}</p>
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[0.58rem] font-bold ${
+                        open ? "bg-mint/15 text-mint" : "bg-white/8 text-muted-2"
+                      }`}
+                    >
+                      {open ? "Açık" : "Bitti"}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[0.64rem] text-muted-2">
+                    {item.answers}/{item.targets} cevap · bitiş {formatDate(item.ends_at)}
+                    {item.closed ? " · süre doldu mesajı gönderildi" : ""}
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => (shown ? setReport(null) : void openReport(item.id))}
+                      className="rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[0.62rem] font-semibold text-accent"
+                    >
+                      Cevaplar ({item.answers})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void remove(item.id)}
+                      className="rounded-md border border-danger/40 bg-danger/10 px-2 py-0.5 text-[0.62rem] font-semibold text-[#ffb3bb]"
+                    >
+                      Sil
+                    </button>
+                  </div>
+
+                  {shown && (
+                    <div className="mt-2 space-y-1.5 rounded-lg border border-line bg-white/4 p-2">
+                      {shown.answers.length === 0 ? (
+                        <p className="text-[0.68rem] text-muted-2">Henüz cevap gelmedi.</p>
+                      ) : (
+                        shown.answers.map((entry, index) => (
+                          <div key={`${entry.username}-${index}`} className="border-b border-line/60 pb-1.5 last:border-0 last:pb-0">
+                            <p className="text-[0.64rem] font-semibold text-muted">
+                              @{entry.username} · {formatDate(entry.at)}
+                            </p>
+                            <p className="mt-0.5 whitespace-pre-line text-[0.7rem] leading-relaxed text-muted-2">
+                              {entry.answer}
+                            </p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function GiftPanel({
   client,

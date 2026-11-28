@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { BOT_ID } from "@/lib/bot";
-import { FramedAvatar } from "@/components/user-badge";
+import { FramedAvatar, StaffBadge } from "@/components/user-badge";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { CheckIcon, MessageIcon, PlusIcon, TrashIcon } from "@/components/icons";
@@ -220,6 +220,7 @@ export default function MessagesPage() {
                       <span className="truncate text-sm font-semibold">
                         @{other?.username ?? "kullanıcı"}
                       </span>
+                      {other?.staff_tag && <StaffBadge tag={other.staff_tag} small />}
                       {conversation.blocked && (
                         <span className="badge border border-danger/30 bg-danger/10 text-[0.55rem] text-danger">
                           engelli
