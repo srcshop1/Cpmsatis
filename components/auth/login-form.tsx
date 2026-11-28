@@ -117,6 +117,12 @@ export function LoginForm({ nextPath }: { nextPath?: string }) {
         onTogglePassword={() => setShowPassword((prev) => !prev)}
       />
 
+      <div className="flex justify-end">
+        <Link href="/sifre-sifirla" className="text-[0.78rem] text-muted hover:text-accent">
+          Şifremi unuttum
+        </Link>
+      </div>
+
       <button
         type="submit"
         className="btn btn-primary mt-2 h-12 w-full text-[0.98rem]"
