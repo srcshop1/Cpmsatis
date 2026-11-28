@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { StaffBadge, TagBadge, VerifiedBadge } from "@/components/user-badge";
+import { ProfileTagList } from "@/components/user-badge";
 import { Price } from "@/components/price";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { visibleTags } from "@/lib/badges";
 import { deleteAccountAsStaff, deleteReviewAsStaff } from "@/lib/admin";
 import { findFrame } from "@/lib/frames";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -337,13 +336,12 @@ export function MemberDetail({
             <div className="rounded-xl border border-line-soft bg-white/3 p-3">
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
                 <span className="truncate">@{profile.username}</span>
-                {profile.verified_seller && <VerifiedBadge small />}
-                {visibleTags(detail.tags).map(
-                  (tag) => (
-                    <TagBadge key={tag} tag={tag} small />
-                  ),
-                )}
-                {profile.staff_tag && <StaffBadge tag={profile.staff_tag} small />}
+                <ProfileTagList
+                  staffTag={profile.staff_tag}
+                  verifiedSeller={profile.verified_seller}
+                  tags={detail.tags}
+                  small
+                />
                 {profile.banned && (
                   <span className="badge border border-danger/40 bg-danger/10 text-[0.55rem] text-danger">
                     {profile.banned_until ? "ASKIDA" : "KALICI ASKI"}

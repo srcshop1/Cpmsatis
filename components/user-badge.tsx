@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import { FrameRing } from "@/components/frame-ring";
+import { compactTags, orderedTags } from "@/lib/badges";
 import { ShieldIcon } from "@/components/icons";
 
 /** Mavi tik — onaylı satıcı (parlak mühür görünümü) */
@@ -72,63 +73,63 @@ export const TAG_STYLES: Record<
     className:
       "border-[#ffcf6b]/60 bg-gradient-to-r from-[#ffd76a] via-[#ffa521] to-[#c76b00] text-[#2a1600]",
     glow: "shadow-[0_0_18px_-4px_rgba(255,176,32,0.75)]",
-    rank: 40,
+    rank: 80,
   },
   moderator: {
     label: "MODERATÖR",
     className:
       "border-[#7cc7ff]/55 bg-gradient-to-r from-[#7dd3fc] via-[#5b9dff] to-[#4650e8] text-[#08132b]",
     glow: "shadow-[0_0_16px_-4px_rgba(91,157,255,0.7)]",
-    rank: 30,
+    rank: 70,
   },
   vip: {
     label: "VIP",
     className:
       "border-[#e9b8ff]/55 bg-gradient-to-r from-[#c084fc] via-[#a855f7] to-[#e0409b] text-white",
     glow: "shadow-[0_0_16px_-4px_rgba(168,85,247,0.75)]",
-    rank: 20,
+    rank: 60,
   },
   premium: {
     label: "PREMIUM",
     className:
       "border-[#8ff0c8]/50 bg-gradient-to-r from-[#35d49a] via-[#12b886] to-[#0b8f6a] text-[#022a1e]",
     glow: "shadow-[0_0_16px_-4px_rgba(18,184,134,0.7)]",
-    rank: 10,
+    rank: 50,
   },
   bot: {
     label: "BOT",
     className:
       "border-[#8b5cf6]/55 bg-gradient-to-r from-[#2b1c4a] via-[#4c1d95] to-[#7c3aed] text-[#e9d5ff]",
     glow: "shadow-[0_0_16px_-4px_rgba(124,58,237,0.8)]",
-    rank: 35,
+    rank: 65,
   },
   verified_seller: {
     label: "ONAYLI SATICI",
     className:
       "border-white/30 bg-gradient-to-r from-[#8bdcff] via-[#1d9bf0] to-[#0a5cbf] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]",
     glow: "shadow-[0_0_16px_-4px_rgba(29,155,240,0.95)]",
-    rank: 5,
+    rank: 40,
   },
   trusted: {
     label: "GÜVENİLİR",
     className:
       "border-[#8ff0c8]/55 bg-gradient-to-r from-[#5eead4] via-[#10b981] to-[#047857] text-[#022a1e] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]",
     glow: "shadow-[0_0_16px_-4px_rgba(16,185,129,0.85)]",
-    rank: 4,
+    rank: 30,
   },
   fast: {
     label: "HIZLI TESLİMAT",
     className:
       "border-[#ffd28a]/60 bg-gradient-to-r from-[#fde68a] via-[#fbbf24] to-[#d97706] text-[#2a1600] shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]",
     glow: "shadow-[0_0_16px_-4px_rgba(251,191,36,0.85)]",
-    rank: 3,
+    rank: 20,
   },
   support: {
     label: "DESTEKÇİ",
     className:
       "border-[#ffc2e2]/55 bg-gradient-to-r from-[#fbcfe8] via-[#f472b6] to-[#db2777] text-[#3d0322] shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]",
     glow: "shadow-[0_0_16px_-4px_rgba(244,114,182,0.85)]",
-    rank: 2,
+    rank: 10,
   },
 };
 
@@ -224,7 +225,81 @@ export function TagBadge({ tag, small = false }: { tag: string; small?: boolean 
   );
 }
 
-/** Kurucu / Moderatör rozeti (herkese görünür) */
+/* Kurucu / Moderatör / Bot rozet stilleri */
+const STAFF_STYLES: Record<
+  string,
+  {
+    label: string;
+    title: string;
+    ring: string;
+    glow: string;
+    inner: string;
+    icon: "crown" | "shield" | "spark";
+  }
+> = {
+  owner: {
+    label: "Kurucu",
+    title: "Kurucu",
+    ring: "bg-gradient-to-r from-[#fff6d5] via-[#ffc247] to-[#a35b00]",
+    glow: "shadow-[0_0_18px_-3px_rgba(255,184,60,0.95)]",
+    inner:
+      "bg-gradient-to-r from-[#3a2100] via-[#261400] to-[#150b00] text-[#ffe6a3] shadow-[inset_0_1px_0_rgba(255,236,180,0.35)]",
+    icon: "crown",
+  },
+  moderator: {
+    label: "Moderatör",
+    title: "Moderatör",
+    ring: "bg-gradient-to-r from-[#d5efff] via-[#5b9dff] to-[#3b2fc4]",
+    glow: "shadow-[0_0_18px_-3px_rgba(91,157,255,0.9)]",
+    inner:
+      "bg-gradient-to-r from-[#0a1730] via-[#111c3d] to-[#0b1030] text-[#cfe6ff] shadow-[inset_0_1px_0_rgba(200,230,255,0.3)]",
+    icon: "shield",
+  },
+  bot: {
+    label: "Bot",
+    title: "Lumi Bot",
+    ring: "bg-gradient-to-r from-[#e9d5ff] via-[#a855f7] to-[#4c1d95]",
+    glow: "shadow-[0_0_18px_-3px_rgba(139,92,246,0.9)]",
+    inner:
+      "bg-gradient-to-r from-[#1d1036] via-[#241445] to-[#150c26] text-[#e9d5ff] shadow-[inset_0_1px_0_rgba(220,200,255,0.28)]",
+    icon: "spark",
+  },
+};
+
+function StaffIcon({ kind, size }: { kind: "crown" | "shield" | "spark"; size: number }) {
+  if (kind === "crown") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <path d="M3 8.2l4.1 3.4L12 4l4.9 7.6L21 8.2l-1.7 10.4H4.7L3 8.2zm2.3 12.1h13.4v1.7H5.3v-1.7z" />
+      </svg>
+    );
+  }
+  if (kind === "shield") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+        <path
+          d="M12 2.6l7.2 2.5v5.9c0 4.4-2.9 7.9-7.2 10-4.3-2.1-7.2-5.6-7.2-10V5.1L12 2.6z"
+          fill="currentColor"
+          opacity="0.95"
+        />
+        <path
+          d="M8.6 11.9l2.5 2.4 4.6-4.9"
+          stroke="#08142c"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M12 2l2.2 5.6L20 9.8l-4.5 4.2 1.2 6.1-4.7-2.8-4.7 2.8 1.2-6.1L4 9.8l5.8-2.2L12 2z" />
+    </svg>
+  );
+}
+
+/** Kurucu / Moderatör / Bot rozeti (herkese görünür) */
 export function StaffBadge({
   tag,
   small = false,
@@ -233,20 +308,85 @@ export function StaffBadge({
   small?: boolean;
 }) {
   if (!tag) return null;
-  const style = TAG_STYLES[tag];
-  if (!style) return null;
+  const key = tag.toLowerCase();
+  const cfg = STAFF_STYLES[key];
+  if (!cfg) return null;
 
-  const fontSize = small ? "text-[0.53rem]" : "text-[0.6rem]";
-  const padding = small ? "px-1.5 py-[2px]" : "px-2 py-[3px]";
+  const fontSize = small ? "text-[0.52rem]" : "text-[0.6rem]";
+  const padding = small ? "px-[6px] py-[2px]" : "px-2.5 py-[3px]";
+  const gap = small ? "gap-[3px]" : "gap-1";
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border font-extrabold uppercase tracking-[0.09em] ${style.className} ${style.glow} ${fontSize} ${padding}`}
-      title={tag === "owner" ? "Kurucu" : "Moderatör"}
+      className={`inline-flex shrink-0 rounded-full p-[1.2px] ${cfg.ring} ${cfg.glow}`}
+      title={cfg.title}
     >
-      <ShieldIcon width={small ? 9 : 10} height={small ? 9 : 10} />
-      {style.label}
+      <span
+        className={`inline-flex items-center rounded-full font-black uppercase tracking-[0.11em] ${cfg.inner} ${fontSize} ${padding} ${gap}`}
+      >
+        <StaffIcon kind={cfg.icon} size={small ? 9 : 10} />
+        {cfg.label}
+      </span>
     </span>
+  );
+}
+
+/**
+ * Profildeki tam rozet listesi: tek sıralama
+ * Kurucu > Moderatör > (Bot) > VIP > Premium > Onaylı Satıcı > Güvenilir >
+ * Hızlı Teslimat > Destekçi
+ */
+export function ProfileTagList({
+  staffTag,
+  verifiedSeller,
+  tags,
+  small = false,
+}: {
+  staffTag?: string | null;
+  verifiedSeller?: boolean | null;
+  tags: string[];
+  small?: boolean;
+}) {
+  const keys = orderedTags(staffTag, tags, verifiedSeller);
+  if (keys.length === 0) return null;
+
+  return (
+    <>
+      {keys.map((key) => {
+        if (STAFF_STYLES[key]) return <StaffBadge key={key} tag={key} small={small} />;
+        if (key === "verified_seller") return <VerifiedBadge key={key} small={small} />;
+        return <TagBadge key={key} tag={key} small={small} />;
+      })}
+    </>
+  );
+}
+
+/**
+ * Sohbet listesi / sohbet başlığı için kısa rozet:
+ * en üst sıradaki rozet + (o değilse) Onaylı Satıcı.
+ */
+export function CompactTagList({
+  staffTag,
+  tags,
+  small = false,
+}: {
+  staffTag?: string | null;
+  tags: string[];
+  small?: boolean;
+}) {
+  const keys = compactTags(staffTag, tags);
+  if (keys.length === 0) return null;
+
+  return (
+    <>
+      {keys.map((key) =>
+        STAFF_STYLES[key] ? (
+          <StaffBadge key={key} tag={key} small={small} />
+        ) : (
+          <TagBadge key={key} tag={key} small={small} />
+        ),
+      )}
+    </>
   );
 }
 

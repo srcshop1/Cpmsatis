@@ -25,7 +25,7 @@ import {
 import { Price } from "@/components/price";
 import { censorProfanity } from "@/lib/profanity";
 import { formatPriceLabel } from "@/lib/catalog";
-import { FramedAvatar, StaffBadge, TagBadge, VerifiedTick } from "@/components/user-badge";
+import { CompactTagList, FramedAvatar } from "@/components/user-badge";
 
 /** Rozet sıralaması: kurucu > moderatör > VIP > premium */
 /** Kurucu / moderatör / bot mesaj balonlarının holografik zeminleri */
@@ -35,16 +35,6 @@ const HOLO_BUBBLE: Record<string, string> = {
   bot: "bubble-holo-bot",
 };
 
-const TAG_ORDER: Record<string, number> = {
-  owner: 60,
-  moderator: 50,
-  vip: 40,
-  premium: 30,
-  verified_seller: 20,
-  trusted: 18,
-  fast: 12,
-  support: 10,
-};
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { prepareAvatar, storageErrorMessage } from "@/lib/image";
 import {
@@ -661,19 +651,9 @@ export function ChatClient() {
             <div className="min-w-0">
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
                 <span className="truncate">@{other?.username ?? "kullanıcı"}</span>
-                {other?.verified_seller && <VerifiedTick size={13} />}
-                {other?.staff_tag && <StaffBadge tag={other.staff_tag} small />}
+                <CompactTagList staffTag={other?.staff_tag} tags={otherTags} small />
               </p>
               <div className="mt-1 flex flex-wrap items-center gap-1">
-                {otherTags
-                  .filter((tag) => tag !== "verified_seller")
-                  .sort(
-                    (a, b) =>
-                      (TAG_ORDER[b.toLowerCase()] ?? 0) - (TAG_ORDER[a.toLowerCase()] ?? 0),
-                  )
-                  .map((tag) => (
-                    <TagBadge key={tag} tag={tag} small />
-                  ))}
                 {!isBot && (
                   <span className="text-[0.65rem] text-muted-2">
                     {other?.sales_count ?? 0} işlem

@@ -17,8 +17,7 @@ import {
 } from "@/components/icons";
 import { ListingCard } from "@/components/listing-card";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FramedAvatar, StaffBadge, TagBadge, VerifiedBadge } from "@/components/user-badge";
-import { visibleTags } from "@/lib/badges";
+import { FramedAvatar, ProfileTagList } from "@/components/user-badge";
 import { RichContent } from "@/components/rich-text/rich-editor";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { loadResponseMinutes, responseLabel, type Listing } from "@/lib/listings";
@@ -306,11 +305,12 @@ export function UserProfileClient() {
           <div className="min-w-0 flex-1">
             <p className="selectable truncate text-lg font-extrabold">@{profile.username}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {profile.verified_seller && !profile.is_bot && <VerifiedBadge small />}
-              {visibleTags(tags).map((tag) => (
-                <TagBadge key={tag} tag={tag} small />
-              ))}
-              {profile.staff_tag && <StaffBadge tag={profile.staff_tag} small />}
+              <ProfileTagList
+                staffTag={profile.staff_tag}
+                verifiedSeller={profile.verified_seller && !profile.is_bot}
+                tags={tags}
+                small
+              />
               {profile.is_bot && (
                 <span className="text-[0.62rem] font-semibold text-[#c4b5fd]">Bot hesabı</span>
               )}
