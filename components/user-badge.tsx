@@ -78,6 +78,13 @@ export const TAG_STYLES: Record<
     glow: "shadow-[0_0_16px_-4px_rgba(18,184,134,0.7)]",
     rank: 10,
   },
+  bot: {
+    label: "BOT",
+    className:
+      "border-[#8b5cf6]/55 bg-gradient-to-r from-[#2b1c4a] via-[#4c1d95] to-[#7c3aed] text-[#e9d5ff]",
+    glow: "shadow-[0_0_16px_-4px_rgba(124,58,237,0.8)]",
+    rank: 35,
+  },
   verified_seller: {
     label: "ONAYLI SATICI",
     className: "border-[#1d9bf0]/45 bg-[#1d9bf0]/14 text-[#8fd0ff]",

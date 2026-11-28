@@ -34,6 +34,7 @@ export default function MessagesPage() {
     let cancelled = false;
 
     const load = async () => {
+      await supabase.rpc("bot_ensure_conversation");
       const rows = await loadConversations(supabase, user.id);
       if (cancelled) return;
 

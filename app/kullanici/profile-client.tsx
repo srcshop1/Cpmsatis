@@ -42,11 +42,15 @@ type PublicProfile = {
   verified_seller: boolean | null;
   staff_tag: string | null;
   equipped_frame: string | null;
+  is_bot?: boolean | null;
   last_seen_at?: string | null;
   created_at: string;
 };
 
 const PROFILE_COLUMNS =
+  "id, username, avatar_url, bio, rating, review_count, sales_count, verified_seller, staff_tag, equipped_frame, is_bot, last_seen_at, created_at";
+
+const PROFILE_COLUMNS_SAFE =
   "id, username, avatar_url, bio, rating, review_count, sales_count, verified_seller, staff_tag, equipped_frame, last_seen_at, created_at";
 
 const LISTING_COLUMNS = "id, title, price, category, categories, images, featured_until, created_at, seller_id";
@@ -105,7 +109,7 @@ export function UserProfileClient() {
         const retry = await supabase
           .from("profiles")
           .select(
-            "id, username, avatar_url, rating, review_count, sales_count, verified_seller, created_at",
+            "id, username, avatar_url, rating, review_count, sales_count, verified_seller, is_bot, created_at",
           )
           .eq("id", userId)
           .maybeSingle();
@@ -306,6 +310,9 @@ export function UserProfileClient() {
                 <TagBadge key={tag} tag={tag} small />
               ))}
               {profile.staff_tag && <StaffBadge tag={profile.staff_tag} small />}
+              {profile.is_bot && (
+                <span className="text-[0.62rem] font-semibold text-[#c4b5fd]">Bot hesabı</span>
+              )}
             </div>
           </div>
           {user?.id === profile.id ? (
@@ -439,6 +446,15 @@ export function UserProfileClient() {
         </p>
       </div>
 
+      {profile.is_bot ? (
+        <section className="mt-4 card p-5">
+          <h2 className="text-sm font-bold">🤖 Bot hesabı</h2>
+          <p className="mt-1.5 text-[0.78rem] leading-relaxed text-muted-2">
+            Lumi Bot, CPM Satış'ın resmi bilgi hesabıdır. Hoş geldin mesajı, duyuru, anket ve
+            hediyeler gönderir. İlan vermez, satış yapmaz, kendisine mesaj gönderilemez.
+          </p>
+        </section>
+      ) : (
       <section className="mt-4">
         <h2 className="flex items-center gap-2 text-sm font-bold">
           <StarIcon width={16} height={16} className="text-accent" /> İlanları ({listings.length})
@@ -455,7 +471,9 @@ export function UserProfileClient() {
           </div>
         )}
       </section>
+      )}
 
+      {!profile.is_bot && (
       <section className="mt-4 card p-5">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-sm font-bold">
@@ -534,6 +552,7 @@ export function UserProfileClient() {
           ))}
         </div>
       </section>
+      )}
 
       {reportOpen && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center">
