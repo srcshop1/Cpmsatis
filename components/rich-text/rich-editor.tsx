@@ -114,6 +114,8 @@ export function RichEditor({
         ref={ref}
         contentEditable
         suppressContentEditableWarning
+        spellCheck={false}
+        onContextMenu={(event) => event.preventDefault()}
         onInput={emit}
         onBlur={emit}
         data-placeholder={placeholder}

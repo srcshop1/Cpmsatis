@@ -4,13 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { Spinner } from "@/components/ui/spinner";
 import { RichEditor, htmlToPlain } from "@/components/rich-text/rich-editor";
+import { frames as allFrames } from "@/lib/frames";
+import { BOT_AVATAR, BOT_ID } from "@/lib/bot";
 import { CheckIcon, TrashIcon, UsersIcon } from "@/components/icons";
 
 /* ------------------------------------------------------------------ */
 /*  Tipler                                                             */
 /* ------------------------------------------------------------------ */
 
-type SubTab = "dm" | "sent" | "survey" | "gift";
+type SubTab = "dm" | "sent" | "survey" | "gift" | "profile";
 
 type BotMessageRow = {
   id: string;
@@ -85,12 +87,16 @@ const TAG_OPTIONS: { key: string; label: string }[] = [
   { key: "owner", label: "Kurucu" },
 ];
 
-const FRAME_OPTIONS: { key: string; label: string }[] = [
-  { key: "verified_seller", label: "Onaylı Satıcı" },
-  { key: "vip", label: "VIP" },
-  { key: "premium", label: "Premium" },
-  { key: "moderator", label: "Moderatör" },
-];
+const FRAME_OPTIONS: { key: string; label: string; category: string }[] = allFrames
+  .filter((frame) => frame.slug !== "member")
+  .map((frame) => ({ key: frame.slug, label: frame.name, category: frame.category }))
+  .sort((a, b) =>
+    a.category === b.category
+      ? a.label.localeCompare(b.label, "tr")
+      : a.category === "tag"
+        ? -1
+        : 1,
+  );
 
 const DURATIONS: { label: string; minutes: number }[] = [
   { label: "1 saat", minutes: 60 },
@@ -149,6 +155,7 @@ export function BotPanel() {
     { key: "sent", label: "Gönderilenler" },
     { key: "survey", label: "Anket" },
     { key: "gift", label: "Drop Gift" },
+    { key: "profile", label: "Bot Profili" },
   ];
 
   return (
@@ -201,6 +208,7 @@ export function BotPanel() {
       {sub === "sent" && <SentList client={client} call={call} setNotice={setNotice} setError={setError} />}
       {sub === "survey" && <SurveyPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
       {sub === "gift" && <GiftPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
+      {sub === "profile" && <BotProfilePanel client={client} call={call} setNotice={setNotice} setError={setError} />}
     </div>
   );
 }
@@ -1081,6 +1089,8 @@ function GiftPanel({
   const [winners, setWinners] = useState(1);
   const [reward, setReward] = useState({ vip: false, premium: false, moderator: false });
   const [frames, setFrames] = useState<string[]>([]);
+  const [image, setImage] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [list, setList] = useState<GiftRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1111,6 +1121,7 @@ function GiftPanel({
       p_body: body,
       p_winners: winners,
       p_reward: { ...reward, frames },
+      p_image: image ?? "",
     });
     setBusy(null);
     if (!id) return;
@@ -1120,6 +1131,7 @@ function GiftPanel({
     setWinners(1);
     setReward({ vip: false, premium: false, moderator: false });
     setFrames([]);
+    setImage(null);
     void load();
   }
 
@@ -1155,6 +1167,35 @@ function GiftPanel({
           />
         </div>
 
+        <div className="mt-2 flex items-center gap-2">
+          <label className="btn btn-ghost h-9 cursor-pointer px-3 text-[0.72rem]">
+            {uploading ? <Spinner /> : image ? "Fotoğrafı değiştir" : "Fotoğraf ekle"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file || !client) return;
+                setUploading(true);
+                const url = await uploadBotImage(client, file, setLocalError);
+                setUploading(false);
+                if (url) setImage(url);
+              }}
+            />
+          </label>
+          {image && (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={image} alt="" className="h-10 w-16 rounded-md object-cover" />
+              <button type="button" onClick={() => setImage(null)} className="text-[0.68rem] text-danger">
+                kaldır
+              </button>
+            </>
+          )}
+        </div>
+
         <p className="mt-3 text-[0.7rem] font-semibold text-muted">Ödüller</p>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {[
@@ -1177,27 +1218,48 @@ function GiftPanel({
           ))}
         </div>
 
-        <p className="mt-2 text-[0.7rem] font-semibold text-muted">Çerçeve (birden fazla seçilebilir)</p>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {FRAME_OPTIONS.map((frame) => (
-            <button
-              key={frame.key}
-              type="button"
-              onClick={() =>
-                setFrames((prev) =>
-                  prev.includes(frame.key) ? prev.filter((item) => item !== frame.key) : [...prev, frame.key],
-                )
-              }
-              className={`rounded-full border px-2.5 py-1 text-[0.68rem] font-semibold ${
-                frames.includes(frame.key)
-                  ? "border-[#a855f7]/60 bg-[#a855f7]/15 text-[#d8b4fe]"
-                  : "border-line bg-white/4 text-muted"
-              }`}
-            >
-              {frame.label} çerçevesi
-            </button>
-          ))}
-        </div>
+        <details className="mt-3 rounded-xl border border-line bg-white/3">
+          <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 text-[0.72rem] font-semibold text-muted">
+            <span>
+              Çerçeve ödülü{" "}
+              <span className="text-[0.62rem] font-normal text-muted-2">
+                ({frames.length > 0 ? `${frames.length} seçili` : "isteğe bağlı"})
+              </span>
+            </span>
+            <span className="text-[0.7rem] text-muted-2">▾</span>
+          </summary>
+          <div className="max-h-64 space-y-2 overflow-y-auto border-t border-line px-2.5 py-2">
+            {["tag", "achievement"].map((category) => (
+              <div key={category}>
+                <p className="text-[0.6rem] font-bold uppercase tracking-wider text-muted-2">
+                  {category === "tag" ? "Rozet çerçeveleri" : "Başarı çerçeveleri"}
+                </p>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {FRAME_OPTIONS.filter((frame) => frame.category === category).map((frame) => (
+                    <button
+                      key={frame.key}
+                      type="button"
+                      onClick={() =>
+                        setFrames((prev) =>
+                          prev.includes(frame.key)
+                            ? prev.filter((item) => item !== frame.key)
+                            : [...prev, frame.key],
+                        )
+                      }
+                      className={`rounded-full border px-2.5 py-1 text-[0.66rem] font-semibold ${
+                        frames.includes(frame.key)
+                          ? "border-[#a855f7]/60 bg-[#a855f7]/15 text-[#d8b4fe]"
+                          : "border-line bg-white/4 text-muted"
+                      }`}
+                    >
+                      {frame.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </details>
 
         <label className="mt-3 block text-[0.7rem] font-semibold text-muted">
           Kaç kişiye verilecek
@@ -1264,6 +1326,169 @@ function GiftPanel({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Bot profili                                                        */
+/* ------------------------------------------------------------------ */
+
+function plainToHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\n/g, "<br />");
+}
+
+function BotProfilePanel({
+  client,
+  setNotice,
+  setError,
+}: {
+  client: Supa;
+  call: CallFn;
+  setNotice: (value: string | null) => void;
+  setError: (value: string | null) => void;
+}) {
+  const [loading, setLoading] = useState(true);
+  const [username, setUsername] = useState("");
+  const [avatar, setAvatar] = useState<string | null>(null);
+  const [bio, setBio] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (!client) {
+        setLoading(false);
+        return;
+      }
+      const { data, error } = await client
+        .from("profiles")
+        .select("username, avatar_url, bio")
+        .eq("id", BOT_ID)
+        .maybeSingle();
+
+      if (cancelled) return;
+      if (error) setError(error.message);
+      if (data) {
+        setUsername((data.username as string | null) ?? "lumibot");
+        setAvatar((data.avatar_url as string | null) ?? BOT_AVATAR);
+        const raw = (data.bio as string | null) ?? "";
+        setBio(raw.includes("<") ? raw : plainToHtml(raw));
+      }
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, setError]);
+
+  async function save() {
+    if (!client) return;
+    setNotice(null);
+    setError(null);
+    setSaving(true);
+    const { error: rpcError } = await client.rpc("bot_profile_update", {
+      p_username: username,
+      p_avatar: avatar ?? "",
+      p_bio: bio,
+    });
+    setSaving(false);
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
+    }
+    setNotice("Bot profili güncellendi.");
+  }
+
+  if (loading) {
+    return (
+      <div className="mt-3 card p-4">
+        <p className="py-8 text-center text-xs text-muted-2">Yükleniyor…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-3 card p-4">
+      <h3 className="text-sm font-bold">Bot Profili</h3>
+      <p className="mt-1 text-[0.68rem] leading-relaxed text-muted-2">
+        Sohbetlerde ve profil sayfasında görünen isim, fotoğraf ve açıklama.
+      </p>
+
+      <div className="mt-3 flex items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={avatar || BOT_AVATAR}
+          alt="Bot"
+          className="h-16 w-16 rounded-2xl border border-[#8b5cf6]/40 object-cover"
+        />
+        <div className="flex flex-col gap-1.5">
+          <label className="btn btn-ghost h-9 cursor-pointer px-3 text-[0.7rem]">
+            {uploading ? <Spinner /> : "Fotoğrafı değiştir"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file || !client) return;
+                setUploading(true);
+                const url = await uploadBotImage(client, file, setError);
+                setUploading(false);
+                if (url) setAvatar(url);
+              }}
+            />
+          </label>
+          {avatar && avatar !== BOT_AVATAR && (
+            <button
+              type="button"
+              onClick={() => setAvatar(BOT_AVATAR)}
+              className="text-left text-[0.66rem] text-danger"
+            >
+              Varsayılana dön
+            </button>
+          )}
+        </div>
+      </div>
+
+      <label className="mt-3 block text-[0.7rem] font-semibold text-muted">
+        Kullanıcı adı
+        <input
+          className="field mt-1 text-[0.82rem]"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+          maxLength={20}
+          placeholder="lumibot"
+        />
+      </label>
+      <p className="mt-1 text-[0.62rem] text-muted-2">
+        3–20 karakter: harf, rakam, alt çizgi ve nokta.
+      </p>
+
+      <p className="mt-3 text-[0.7rem] font-semibold text-muted">Açıklama</p>
+      <div className="mt-1.5">
+        <RichEditor
+          value={bio}
+          onChange={setBio}
+          placeholder="Bot açıklaması… Kalın, renk, boyut araçlarını kullanabilirsin."
+          minHeightClass="min-h-32"
+        />
+      </div>
+
+      <button
+        type="button"
+        onClick={() => void save()}
+        disabled={saving}
+        className="btn btn-primary mt-3 h-10 w-full text-sm"
+      >
+        {saving ? <Spinner /> : "Bot Profilini Kaydet"}
+      </button>
     </div>
   );
 }

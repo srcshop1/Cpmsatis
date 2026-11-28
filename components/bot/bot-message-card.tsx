@@ -343,6 +343,16 @@ export function BotMessageCard({ message }: { message: BotCardMessage }) {
               </p>
             )}
 
+            {str(meta.image) ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={str(meta.image)}
+                alt=""
+                className="mt-2 max-h-56 w-full rounded-lg object-cover"
+                loading="lazy"
+              />
+            ) : null}
+
             {chips.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1">
                 {chips.map((chip) => (
