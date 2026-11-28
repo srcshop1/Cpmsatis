@@ -844,6 +844,7 @@ export default function ProfilePage() {
 
       <DeleteAccountDialog
         open={deleteOpen}
+        hasPassword={user.providers ? user.providers.includes("email") : true}
         email={user.email}
         onClose={() => setDeleteOpen(false)}
         onDeleted={() => {

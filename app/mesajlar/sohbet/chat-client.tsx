@@ -24,7 +24,10 @@ import {
 import { Price } from "@/components/price";
 import { censorProfanity } from "@/lib/profanity";
 import { formatPriceLabel } from "@/lib/catalog";
-import { FramedAvatar, StaffBadge, VerifiedTick } from "@/components/user-badge";
+import { FramedAvatar, StaffBadge, TagBadge, VerifiedTick } from "@/components/user-badge";
+
+/** Rozet sıralaması: kurucu > moderatör > VIP > premium */
+const TAG_ORDER: Record<string, number> = { owner: 40, moderator: 30, vip: 20, premium: 10 };
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { prepareAvatar, storageErrorMessage } from "@/lib/image";
 import {
@@ -97,6 +100,7 @@ export function ChatClient() {
 
   const [conversation, setConversation] = useState<ConversationRow | null>(null);
   const [other, setOther] = useState<ProfileMini | null>(null);
+  const [otherTags, setOtherTags] = useState<string[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [listing, setListing] = useState<{ id: string; title: string; price: number; images: string[] | null } | null>(null);
   const [imageViewer, setImageViewer] = useState<string | null>(null);
@@ -166,6 +170,14 @@ export function ChatClient() {
         const otherId = row.user_a === user.id ? row.user_b : row.user_a;
         const profiles = await loadProfileMini(supabase, [otherId]);
         if (!cancelled) setOther(profiles.get(otherId) ?? null);
+
+        const { data: tagRows } = await supabase
+          .from("user_tags")
+          .select("tag")
+          .eq("user_id", otherId);
+        if (!cancelled) {
+          setOtherTags(((tagRows ?? []) as { tag: string }[]).map((row) => row.tag));
+        }
 
         if (row.listing_id) {
           const { data: listingRow } = await supabase
@@ -625,12 +637,23 @@ export function ChatClient() {
                 {other?.verified_seller && <VerifiedTick size={13} />}
                 {other?.staff_tag && <StaffBadge tag={other.staff_tag} small />}
               </p>
-              <p className="text-[0.65rem] text-muted-2">
-                {other?.sales_count ?? 0} başarılı işlem ·{" "}
-                {(other?.review_count ?? 0) > 0 && other?.rating
-                  ? `${Number(other.rating).toFixed(1)} ★`
-                  : "puan yok"}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                {otherTags
+                  .filter((tag) => tag !== "verified_seller")
+                  .sort(
+                    (a, b) =>
+                      (TAG_ORDER[b.toLowerCase()] ?? 0) - (TAG_ORDER[a.toLowerCase()] ?? 0),
+                  )
+                  .map((tag) => (
+                    <TagBadge key={tag} tag={tag} small />
+                  ))}
+                <span className="text-[0.65rem] text-muted-2">
+                  {other?.sales_count ?? 0} işlem
+                  {(other?.review_count ?? 0) > 0 && other?.rating
+                    ? ` · ${Number(other.rating).toFixed(1)} ★`
+                    : ""}
+                </span>
+              </div>
             </div>
             <ChevronRightIcon width={15} height={15} className="shrink-0 text-muted-2" />
           </Link>

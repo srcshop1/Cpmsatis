@@ -139,16 +139,12 @@ export function ResetConfirmClient() {
       <AuthShell
         eyebrow="Şifre yenileme"
         title="Şifren güncellendi"
-        subtitle="Yeni şifrenle giriş yapabilirsin."
+        subtitle="Artık siteye geri dönebilirsin."
       >
-        <div className="space-y-4">
-          <div className="rounded-xl border border-accent/35 bg-accent/10 px-4 py-3 text-sm text-accent-soft">
-            Şifren başarıyla değiştirildi. Güvenlik için tüm oturumlar kapatıldı.
-          </div>
-          <Link href="/giris" className="btn btn-primary h-11 w-full text-sm">
-            Giriş yap
-          </Link>
-        </div>
+        <p className="text-[0.85rem] leading-relaxed text-muted">
+          Şifren başarıyla değiştirildi. Güvenlik için açık oturumlar kapatıldı; yeni şifrenle
+          giriş yapabilirsin. Bu sekmeyi kapatıp siteye dönebilirsin.
+        </p>
       </AuthShell>
     );
   }
