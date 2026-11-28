@@ -28,6 +28,13 @@ import { formatPriceLabel } from "@/lib/catalog";
 import { FramedAvatar, StaffBadge, TagBadge, VerifiedTick } from "@/components/user-badge";
 
 /** Rozet sıralaması: kurucu > moderatör > VIP > premium */
+/** Kurucu / moderatör / bot mesaj balonlarının holografik zeminleri */
+const HOLO_BUBBLE: Record<string, string> = {
+  owner: "bubble-holo-owner",
+  moderator: "bubble-holo-moderator",
+  bot: "bubble-holo-bot",
+};
+
 const TAG_ORDER: Record<string, number> = {
   owner: 60,
   moderator: 50,
@@ -789,6 +796,10 @@ export function ChatClient() {
             const quote = message.reply_to;
             const dragging = drag?.id === message.id ? drag.dx : 0;
             const highlighted = highlightId === message.id;
+            const holoClass =
+              !mine && other?.staff_tag
+                ? HOLO_BUBBLE[String(other.staff_tag).toLowerCase()] ?? ""
+                : "";
             return (
               <div
                 key={message.id}
@@ -839,7 +850,9 @@ export function ChatClient() {
                   className={`msg-in max-w-[85%] rounded-2xl px-3 py-2 text-[0.82rem] leading-relaxed transition-transform ${
                     mine
                       ? "rounded-br-md bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8] text-white"
-                      : "rounded-bl-md border border-line bg-surface-2 text-text"
+                      : holoClass
+                        ? `rounded-bl-md text-text bubble-holo ${holoClass}`
+                        : "rounded-bl-md border border-line bg-surface-2 text-text"
                   } ${highlighted ? "ring-2 ring-accent/70" : ""}`}
                 >
                   {(quote?.body || quote?.kind) && (
@@ -849,7 +862,9 @@ export function ChatClient() {
                       className={`mb-1.5 block w-full overflow-hidden rounded-lg border-l-2 px-2 py-1 text-left text-[0.66rem] ${
                         mine
                           ? "border-white/70 bg-black/20 text-white/85"
-                          : "border-accent/70 bg-white/5 text-muted"
+                          : holoClass
+                            ? "border-white/30 bg-black/25 text-white/85"
+                            : "border-accent/70 bg-white/5 text-muted"
                       }`}
                     >
                       <span className="block truncate font-semibold">
