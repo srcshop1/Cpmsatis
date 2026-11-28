@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { EmailCodeGate } from "@/components/auth/email-code-gate";
 import { Spinner } from "@/components/ui/spinner";
+import { cooldownSeconds, registerSend } from "@/lib/otp";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 /** Hesabı silme: şifre + şifre tekrarı doğruysa hesap kalıcı olarak silinir */
@@ -22,7 +22,8 @@ export function DeleteAccountDialog({
   const [second, setSecond] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [needsCode, setNeedsCode] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
+  const [wait, setWait] = useState(0);
 
   useEffect(() => {
     if (open) {
@@ -30,9 +31,18 @@ export function DeleteAccountDialog({
       setSecond("");
       setError(null);
       setBusy(false);
-      setNeedsCode(false);
+      setLinkSent(false);
+      setWait(0);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = window.setInterval(() => {
+      setWait((value) => (value <= 1 ? 0 : value - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [wait]);
 
   if (!open) return null;
 
@@ -61,27 +71,40 @@ export function DeleteAccountDialog({
       return;
     }
 
-    // Şifre doğru: e-posta kodu ile son onay
-    setBusy(false);
-    setNeedsCode(true);
-  }
-
-  /** E-posta kodu doğrulandıktan sonra hesabı siler. */
-  async function deleteAfterCode() {
-    if (!supabase) return;
-    setBusy(true);
-    const { error: deleteError } = await supabase.rpc("delete_my_account");
-    if (deleteError) {
+    // Şifre doğru: hesap silme bağlantısı gönder
+    const waitSeconds = cooldownSeconds("delete", email);
+    if (waitSeconds > 0) {
       setBusy(false);
+      setWait(waitSeconds);
       setError(
-        /could not find the function|schema cache/i.test(deleteError.message)
-          ? "Hesap silme şu an kapalı, birazdan tekrar dene."
-          : "Hesap silinemedi, tekrar dene.",
+        `Çok sık deneme. ${waitSeconds < 60 ? `${waitSeconds} saniye` : `${Math.ceil(waitSeconds / 60)} dakika`} sonra tekrar dene.`,
       );
       return;
     }
 
-    onDeleted();
+    const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+    const { error: linkError } = await supabase.auth.signInWithOtp({
+      email,
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: `${window.location.origin}${base}/hesap-sil/`,
+      },
+    });
+
+    setBusy(false);
+
+    if (linkError) {
+      setError(
+        /rate limit|too many/i.test(linkError.message)
+          ? "Çok fazla bağlantı istendi. Bir süre bekleyip tekrar dene."
+          : `Bağlantı gönderilemedi: ${linkError.message}`,
+      );
+      return;
+    }
+
+    const lock = registerSend("delete", email);
+    setWait(lock > 0 ? lock : cooldownSeconds("delete", email));
+    setLinkSent(true);
   }
 
   return (
@@ -122,15 +145,28 @@ export function DeleteAccountDialog({
 
         {error && <p className="mt-2 text-[0.7rem] text-[#ffb3bb]">{error}</p>}
 
-        {needsCode ? (
-          <EmailCodeGate
-            email={email}
-            purpose="delete"
-            title="Son onay: e-posta kodunu gir"
-            busy={busy}
-            onVerified={() => deleteAfterCode()}
-            onCancel={() => setNeedsCode(false)}
-          />
+        {linkSent ? (
+          <div className="mt-3 rounded-xl border border-accent/30 bg-accent/8 p-3">
+            <p className="text-[0.75rem] leading-relaxed text-accent-soft">
+              <b>Bağlantı gönderildi.</b>{" "}
+              <span className="text-muted">
+                {email} adresine hesabını silmen için ayrı bir bağlantı yolladık. Gelen kutunu ve
+                spam klasörünü kontrol et. Bağlantıya tıklayınca son onay ekranı açılır.
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleDelete()}
+              disabled={busy || wait > 0}
+              className="mt-2 text-[0.7rem] text-accent disabled:text-muted-2"
+            >
+              {busy
+                ? "Gönderiliyor…"
+                : wait > 0
+                  ? `Tekrar gönder: ${wait < 60 ? `${wait} sn` : `${Math.ceil(wait / 60)} dk`}`
+                  : "Bağlantıyı tekrar gönder"}
+            </button>
+          </div>
         ) : (
           <div className="mt-4 flex gap-2">
             <button
@@ -144,19 +180,18 @@ export function DeleteAccountDialog({
             <button
               type="button"
               onClick={handleDelete}
-              disabled={busy}
+              disabled={busy || wait > 0}
               className="btn h-10 flex-1 bg-danger/90 text-sm font-semibold text-white transition hover:bg-danger disabled:opacity-60"
             >
-              {busy ? <Spinner /> : "Kodu gönder"}
+              {busy ? <Spinner /> : wait > 0 ? `${Math.ceil(wait / 60)} dk` : "Bağlantı gönder"}
             </button>
           </div>
         )}
 
-        {needsCode && (
-          <p className="mt-2 text-[0.68rem] leading-relaxed text-muted-2">
-            Kod doğrulanınca hesabın <b>kalıcı olarak</b> silinecek. Bu işlem geri alınamaz.
-          </p>
-        )}
+        <p className="mt-2 text-[0.68rem] leading-relaxed text-muted-2">
+          Bağlantıdaki son onay ekranında hesabın <b>kalıcı olarak</b> silinir. Bu işlem geri
+          alınamaz.
+        </p>
       </div>
     </div>
   );

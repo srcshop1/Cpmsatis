@@ -45,7 +45,7 @@ import { StaffBadge, VerifiedBadge } from "@/components/user-badge";
 import { FrameRing } from "@/components/frame-ring";
 import { InstallAppButton } from "@/components/pwa";
 import { DeleteAccountDialog } from "@/components/account/delete-account-dialog";
-import { EmailCodeGate } from "@/components/auth/email-code-gate";
+import { cooldownSeconds, registerSend } from "@/lib/otp";
 
 
 export default function ProfilePage() {
@@ -58,10 +58,9 @@ export default function ProfilePage() {
   const [usernameState, setUsernameState] = useState<"idle" | "saving" | "ok">("idle");
   const [usernameError, setUsernameError] = useState<string | null>(null);
 
-  const [password, setPassword] = useState("");
-  const [passwordConfirm, setPasswordConfirm] = useState("");
-  const [passwordState, setPasswordState] = useState<"idle" | "saving" | "ok">("idle");
+  const [passwordState, setPasswordState] = useState<"idle" | "saving" | "sent">("idle");
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordWait, setPasswordWait] = useState(0);
 
   const [tags, setTags] = useState<string[]>([]);
   const [grantedFrames, setGrantedFrames] = useState<string[]>([]);
@@ -74,7 +73,6 @@ export default function ProfilePage() {
   const [frameBusy, setFrameBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [passwordNeedsCode, setPasswordNeedsCode] = useState(false);
   const [replyId, setReplyId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [replyBusy, setReplyBusy] = useState(false);
@@ -310,43 +308,50 @@ export default function ProfilePage() {
     setTimeout(() => setUsernameState("idle"), 2000);
   }
 
-  async function savePassword() {
+  /** Şifre değiştirme bağlantısı gönderir (şifremi unuttum ile aynı akış). */
+  async function sendPasswordLink() {
+    if (!supabase || !user) return;
     setPasswordError(null);
-    if (password.length < 6) {
-      setPasswordError("Şifre en az 6 karakter olmalı.");
-      return;
-    }
-    if (password !== passwordConfirm) {
-      setPasswordError("Şifreler birbiriyle uyuşmuyor.");
-      return;
-    }
-    if (!supabase) return;
 
-    // Önce e-posta kodu ile kimlik doğrulama
-    if (!passwordNeedsCode) {
-      setPasswordNeedsCode(true);
+    const email = user.email;
+    const waitSeconds = cooldownSeconds("password", email);
+    if (waitSeconds > 0) {
+      setPasswordWait(waitSeconds);
+      setPasswordError(
+        `Çok sık deneme. ${waitSeconds < 60 ? `${waitSeconds} saniye` : `${Math.ceil(waitSeconds / 60)} dakika`} sonra tekrar dene.`,
+      );
       return;
     }
 
-    await applyPassword();
-  }
-
-  /** Kod doğrulandıktan sonra şifreyi yazar. */
-  async function applyPassword() {
-    if (!supabase) return;
     setPasswordState("saving");
-    const { error } = await supabase.auth.updateUser({ password });
+    const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}${base}/sifre-yenile/`,
+    });
+
     if (error) {
       setPasswordState("idle");
-      setPasswordError("Şifre güncellenemedi, tekrar dene.");
+      setPasswordError(
+        /rate limit|too many/i.test(error.message)
+          ? "Çok fazla bağlantı istendi. Bir süre bekleyip tekrar dene."
+          : `Bağlantı gönderilemedi: ${error.message}`,
+      );
       return;
     }
-    setPassword("");
-    setPasswordConfirm("");
-    setPasswordNeedsCode(false);
-    setPasswordState("ok");
-    setTimeout(() => setPasswordState("idle"), 2500);
+
+    const lock = registerSend("password", email);
+    setPasswordWait(lock > 0 ? lock : cooldownSeconds("password", email));
+    setPasswordState("sent");
   }
+
+  // Bağlantı gönderimi için geri sayım
+  useEffect(() => {
+    if (passwordWait <= 0) return;
+    const timer = window.setInterval(() => {
+      setPasswordWait((value) => (value <= 1 ? 0 : value - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [passwordWait]);
 
   async function handleSignOut() {
     await signOut();
@@ -631,55 +636,37 @@ export default function ProfilePage() {
         <h2 className="flex items-center gap-2 text-sm font-bold">
           <LockIcon width={16} height={16} className="text-accent" /> Şifre Değiştir
         </h2>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <input
-            type="password"
-            className="field"
-            placeholder="Yeni şifre"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="new-password"
-            aria-label="Yeni şifre"
-          />
-          <input
-            type="password"
-            className="field"
-            placeholder="Yeni şifre (tekrar)"
-            value={passwordConfirm}
-            onChange={(event) => setPasswordConfirm(event.target.value)}
-            autoComplete="new-password"
-            aria-label="Yeni şifre tekrar"
-          />
-        </div>
+        <p className="mt-2 text-[0.78rem] leading-relaxed text-muted-2">
+          E-posta adresine bir bağlantı göndereceğiz. Bağlantıya tıklayıp yeni şifreni
+          belirleyeceksin. Bağlantı 1 saat geçerlidir ve bir kez kullanılabilir.
+        </p>
+        <p className="mt-2 text-[0.75rem] text-muted">
+          Gönderilecek adres: <b className="text-text">{user.email}</b>
+        </p>
+
         {passwordError && <p className="mt-2 text-xs text-danger">{passwordError}</p>}
-        {passwordNeedsCode && (
-          <EmailCodeGate
-            email={user.email}
-            purpose="password"
-            title="Şifre değiştirmek için e-posta doğrulaması"
-            busy={passwordState === "saving"}
-            onVerified={() => applyPassword()}
-            onCancel={() => setPasswordNeedsCode(false)}
-          />
-        )}
-        {passwordState === "ok" && (
-          <p className="mt-2 inline-flex items-center gap-1 text-xs text-mint">
-            <CheckIcon width={13} height={13} /> Şifren güncellendi.
+
+        {passwordState === "sent" && (
+          <p className="mt-2 inline-flex items-start gap-1 text-xs leading-relaxed text-mint">
+            <CheckIcon width={13} height={13} /> Bağlantı gönderildi. Gelen kutunu ve spam
+            klasörünü kontrol et.
           </p>
         )}
+
         <button
           type="button"
-          onClick={savePassword}
-          disabled={passwordState === "saving" || passwordNeedsCode}
-          className="btn btn-ghost mt-3 h-10 px-4 text-sm"
+          onClick={sendPasswordLink}
+          disabled={passwordState === "saving" || passwordWait > 0}
+          className="btn btn-ghost mt-3 h-10 px-4 text-sm disabled:opacity-60"
         >
-          {passwordState === "saving" ? <Spinner /> : "Şifreyi Güncelle"}
+          {passwordState === "saving" ? (
+            <Spinner />
+          ) : passwordWait > 0 ? (
+            `Tekrar gönder: ${passwordWait < 60 ? `${passwordWait} sn` : `${Math.ceil(passwordWait / 60)} dk`}`
+          ) : (
+            "Şifre değiştirme bağlantısı gönder"
+          )}
         </button>
-        {passwordNeedsCode && (
-          <p className="mt-2 text-[0.68rem] text-muted-2">
-            Kodu girdikten sonra şifren kaydedilecek.
-          </p>
-        )}
       </section>
 
       {/* E-posta */}
