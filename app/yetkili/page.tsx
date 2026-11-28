@@ -92,7 +92,7 @@ const TAB_GROUPS: TabGroup[] = [
     label: "Üyeler",
     tabs: [
       { key: "members", label: "Üyeler" },
-      { key: "usersDetails", label: "Kullanıcı verileri" },
+      { key: "usersDetails", label: "Kullanıcı verileri", ownerOnly: true },
     ],
   },
   {
@@ -122,7 +122,7 @@ const TAB_GROUPS: TabGroup[] = [
   {
     key: "notify",
     label: "Bildirim",
-    tabs: [{ key: "notify", label: "Gönder" }],
+    tabs: [{ key: "notify", label: "Gönder", ownerOnly: true }],
   },
   {
     key: "bot",
@@ -724,6 +724,10 @@ export default function AdminPage() {
 
   async function closeApplication(application: Application, approve: boolean, note: string) {
     if (!supabase) return;
+    if (approve && role !== "owner") {
+      setNotice("Onaylı satıcı onayı yalnızca kurucuya açık.");
+      return;
+    }
     setBusy(application.id);
     setNotice(null);
     const { error } = await supabase
@@ -1026,6 +1030,30 @@ export default function AdminPage() {
     reason: string | null = null,
   ) {
     if (!supabase) return;
+
+    // Moderatör yalnızca en fazla 7 günlük süreli askı verebilir
+    if (role !== "owner") {
+      if (action === "delete") {
+        setNotice("Hesap silme yalnızca kurucuya açık.");
+        return;
+      }
+      if (action === "unban") {
+        setNotice("Askı kaldırma yalnızca kurucuya açık.");
+        return;
+      }
+      if (action === "demote") {
+        setNotice("Yetki işlemleri yalnızca kurucuya açık.");
+        return;
+      }
+      if (action === "ban") {
+        if (!days || days <= 0) {
+          setNotice("Moderatör yalnızca süreli askı verebilir (1–7 gün).");
+          return;
+        }
+        days = Math.min(7, Math.max(1, Math.round(days)));
+      }
+    }
+
     setBusy(userId);
     setNotice(null);
 
@@ -1774,6 +1802,7 @@ export default function AdminPage() {
 
         {tab === "featured" && (
           <>
+            {role === "owner" && (
             <div className="card p-4">
               <h2 className="text-sm font-bold">İlanı öne çıkar</h2>
               <p className="mt-1 text-[0.7rem] text-muted-2">
@@ -1879,6 +1908,7 @@ export default function AdminPage() {
                 <p className="mt-2 truncate text-[0.7rem] text-accent">Seçili: {featurePick.title}</p>
               )}
             </div>
+            )}
 
             <h2 className="pt-1 text-[0.72rem] font-bold uppercase tracking-wide text-muted-2">
               Gelen talepler
@@ -1897,7 +1927,11 @@ export default function AdminPage() {
                     İlanı görüntüle
                   </Link>
                 </div>
-                {request.status === "pending" ? (
+                {request.status === "pending" && role !== "owner" ? (
+                  <span className="badge border border-line bg-white/4 text-[0.6rem] text-muted">
+                    Kurucu onayı bekliyor
+                  </span>
+                ) : request.status === "pending" ? (
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -2214,7 +2248,8 @@ export default function AdminPage() {
                         )}
                       </p>
                       <p className="mt-0.5 truncate text-[0.68rem] text-muted-2">
-                        {member.email ?? "e-posta yok"} · {member.sales_count ?? 0} işlem ·{" "}
+                        {role === "owner" ? `${member.email ?? "e-posta yok"} · ` : ""}
+                        {member.sales_count ?? 0} işlem ·{" "}
                         {new Date(member.created_at).toLocaleDateString("tr-TR")}
                       </p>
                       {member.banned && (
@@ -2239,32 +2274,36 @@ export default function AdminPage() {
                   </div>
 
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        tagMember(member.id, "verified_seller", Boolean(member.verified_seller))
-                      }
-                      disabled={busy === `${member.id}-verified_seller`}
-                      className="chip px-2 py-1 text-[0.65rem]"
-                    >
-                      {member.verified_seller ? "Onaylı satıcıyı kaldır" : "Onaylı Satıcı yap"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => tagMember(member.id, "vip", false)}
-                      disabled={busy === `${member.id}-vip`}
-                      className="chip px-2 py-1 text-[0.65rem]"
-                    >
-                      VIP ver
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => tagMember(member.id, "premium", false)}
-                      disabled={busy === `${member.id}-premium`}
-                      className="chip px-2 py-1 text-[0.65rem]"
-                    >
-                      Premium ver
-                    </button>
+                    {role === "owner" && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            tagMember(member.id, "verified_seller", Boolean(member.verified_seller))
+                          }
+                          disabled={busy === `${member.id}-verified_seller`}
+                          className="chip px-2 py-1 text-[0.65rem]"
+                        >
+                          {member.verified_seller ? "Onaylı satıcıyı kaldır" : "Onaylı Satıcı yap"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => tagMember(member.id, "vip", false)}
+                          disabled={busy === `${member.id}-vip`}
+                          className="chip px-2 py-1 text-[0.65rem]"
+                        >
+                          VIP ver
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => tagMember(member.id, "premium", false)}
+                          disabled={busy === `${member.id}-premium`}
+                          className="chip px-2 py-1 text-[0.65rem]"
+                        >
+                          Premium ver
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => setBanTarget(member)}
@@ -2276,17 +2315,19 @@ export default function AdminPage() {
                     >
                       Askıya Al
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void adminMember(member.id, "unban")}
-                      disabled={busy === member.id || !member.banned}
-                      className={`chip px-2 py-1 text-[0.65rem] ${
-                        member.banned ? "" : "opacity-40"
-                      }`}
-                      title={member.banned ? "Askıyı kaldır" : "Kullanıcı askıda değil"}
-                    >
-                      Askıdan Kaldır
-                    </button>
+                    {role === "owner" && (
+                      <button
+                        type="button"
+                        onClick={() => void adminMember(member.id, "unban")}
+                        disabled={busy === member.id || !member.banned}
+                        className={`chip px-2 py-1 text-[0.65rem] ${
+                          member.banned ? "" : "opacity-40"
+                        }`}
+                        title={member.banned ? "Askıyı kaldır" : "Kullanıcı askıda değil"}
+                      >
+                        Askıdan Kaldır
+                      </button>
+                    )}
                     {role === "owner" && (
                       <>
                         <button
@@ -2309,7 +2350,7 @@ export default function AdminPage() {
                         )}
                       </>
                     )}
-                    {member.id !== user?.id && member.staff_tag !== "owner" && (
+                    {role === "owner" && member.id !== user?.id && member.staff_tag !== "owner" && (
                       <button
                         type="button"
                         onClick={() => setConfirmUser(member)}
@@ -2347,14 +2388,16 @@ export default function AdminPage() {
                 {(sale.counted ?? true) === false && sale.flag_reason && (
                   <span className="text-[0.6rem] text-[#ffd166]">şüphe: {sale.flag_reason}</span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => void toggleSaleCounted(sale)}
-                  disabled={busy === sale.id}
-                  className="chip px-2 py-1 text-[0.62rem]"
-                >
-                  {(sale.counted ?? true) ? "Sayma" : "Başarılı say"}
-                </button>
+                {role === "owner" && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleSaleCounted(sale)}
+                    disabled={busy === sale.id}
+                    className="chip px-2 py-1 text-[0.62rem]"
+                  >
+                    {(sale.counted ?? true) ? "Sayma" : "Başarılı say"}
+                  </button>
+                )}
                 <Link
                   href={`/ilan/goruntule?id=${sale.listing_id}`}
                   className="text-[0.68rem] text-accent hover:underline"
@@ -2747,6 +2790,7 @@ export default function AdminPage() {
       {detailUser && (
         <MemberDetail
           userId={detailUser}
+          canManage={role === "owner"}
           onClose={() => setDetailUser(null)}
           onDeleted={() => {
             setDetailUser(null);
@@ -2782,10 +2826,14 @@ export default function AdminPage() {
             ? `@${profiles[closeApplicationTarget.user_id]?.username ?? "kullanıcı"} kişisine sonuç bildirimi gidecek.`
             : undefined
         }
-        options={[
-          { key: "approved", label: "Geçti" },
-          { key: "rejected", label: "Kaldı" },
-        ]}
+        options={
+          role === "owner"
+            ? [
+                { key: "approved", label: "Geçti" },
+                { key: "rejected", label: "Kaldı" },
+              ]
+            : [{ key: "rejected", label: "Reddet" }]
+        }
         confirmLabel="Sonuçlandır ve Gönder"
         busy={Boolean(closeApplicationTarget && busy === closeApplicationTarget.id)}
         onSubmit={({ note, choice }) => {
@@ -2843,6 +2891,8 @@ export default function AdminPage() {
         open={Boolean(banTarget)}
         username={banTarget?.username ?? null}
         busy={Boolean(banTarget && busy === banTarget.id)}
+        allowPermanent={role === "owner"}
+        maxDays={role === "owner" ? 3650 : 7}
         onConfirm={(days, reason) => {
           const target = banTarget;
           setBanTarget(null);

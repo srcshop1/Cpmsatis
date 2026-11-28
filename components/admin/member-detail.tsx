@@ -67,10 +67,13 @@ type Detail = {
 
 export function MemberDetail({
   userId,
+  canManage = true,
   onClose,
   onDeleted,
 }: {
   userId: string;
+  /** Kurucu değilse e-posta ve hesap silme gizlenir */
+  canManage?: boolean;
   onClose: () => void;
   onDeleted?: () => void;
 }) {
@@ -309,7 +312,9 @@ export function MemberDetail({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="truncate text-base font-bold">Kullanıcı Verileri</h2>
-            <p className="mt-0.5 truncate text-[0.72rem] text-muted-2">{profile?.email ?? "—"}</p>
+            {canManage && (
+              <p className="mt-0.5 truncate text-[0.72rem] text-muted-2">{profile?.email ?? "—"}</p>
+            )}
           </div>
           <button
             type="button"
@@ -522,14 +527,16 @@ export function MemberDetail({
 
             {notice && <p className="text-[0.68rem] text-accent">{notice}</p>}
 
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              disabled={deleting}
-              className="w-full rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-[0.75rem] font-semibold text-[#ffb3bb] hover:bg-danger/20 disabled:opacity-60"
-            >
-              Hesabı Sil
-            </button>
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                disabled={deleting}
+                className="w-full rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-[0.75rem] font-semibold text-[#ffb3bb] hover:bg-danger/20 disabled:opacity-60"
+              >
+                Hesabı Sil
+              </button>
+            )}
           </div>
         )}
       </div>
