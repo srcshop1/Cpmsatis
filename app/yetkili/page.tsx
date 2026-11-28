@@ -1075,6 +1075,25 @@ export default function AdminPage() {
     await loadTab();
   }
 
+  async function repairProfiles() {
+    if (!supabase) return;
+    setBusy("repair");
+    setNotice(null);
+    const { data, error } = await supabase.rpc("admin_repair_profiles");
+    setBusy(null);
+    if (error) {
+      setNotice(`Profil onarımı başarısız: ${error.message}`);
+      return;
+    }
+    const count = Number(data ?? 0);
+    setNotice(
+      count > 0
+        ? `${count} eksik profil oluşturuldu (Google ile açılmış hesaplar).`
+        : "Eksik profil yok, tüm hesaplar listede.",
+    );
+    await loadTab();
+  }
+
   async function tagMember(userId: string, tag: string, remove: boolean) {
     if (!supabase) return;
     setBusy(`${userId}-${tag}`);
@@ -2082,6 +2101,15 @@ export default function AdminPage() {
               onChange={(event) => setMemberQuery(event.target.value)}
               placeholder="Üye ara (kullanıcı adı)"
             />
+
+            <button
+              type="button"
+              onClick={() => void repairProfiles()}
+              disabled={busy === "repair"}
+              className="chip px-2.5 py-1.5 text-[0.66rem]"
+            >
+              {busy === "repair" ? "Onarılıyor…" : "Eksik hesapları listeye ekle (Google)"}
+            </button>
 
             {role === "owner" && (
               <button
