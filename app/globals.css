@@ -573,3 +573,45 @@ select,
     animation: none;
   }
 }
+
+/* ---------- Mobil dokunma (sürtünmesiz) ---------- */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Sayfa içinde geri-git sallaması olmasın, çift dokunuşta zoom yapmasın */
+a,
+button,
+[role="button"],
+label,
+.chip,
+.btn,
+.tab {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* iOS: form alanına dokununca sayfa büyümesin (16px altı yazı büyütmeye yol açar) */
+@media (max-width: 640px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select,
+  [contenteditable="true"] {
+    font-size: 16px !important;
+    line-height: 1.4;
+  }
+}
+
+/* iPhone çentiği / ana ekran çubuğu boşlukları */
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
