@@ -31,6 +31,7 @@ export default function MessagesPage() {
   const [allReadNotice, setAllReadNotice] = useState(false);
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [peerTags, setPeerTags] = useState<Record<string, string[]>>({});
+  const [botPinned, setBotPinned] = useState(false);
 
   useEffect(() => {
     if (!supabase || !user) return;
@@ -39,7 +40,8 @@ export default function MessagesPage() {
     const load = async () => {
       await supabase.rpc("bot_ensure_conversation");
       const pinResult = await supabase.rpc("bot_pin_get");
-      const botPinned = pinResult.data === true;
+      const pinned = pinResult.data === true;
+      if (!cancelled) setBotPinned(pinned);
       const rows = await loadConversations(supabase, user.id);
       if (cancelled) return;
 
@@ -78,7 +80,7 @@ export default function MessagesPage() {
       }
 
       if (cancelled) return;
-      const ordered = botPinned
+      const ordered = pinned
         ? [...rows].sort((a, b) => {
             const aBot = a.user_a === BOT_ID || a.user_b === BOT_ID;
             const bBot = b.user_a === BOT_ID || b.user_b === BOT_ID;
@@ -238,6 +240,17 @@ export default function MessagesPage() {
                       <span className="truncate text-sm font-semibold">
                         @{other?.username ?? "kullanıcı"}
                       </span>
+                      {botPinned && other?.id === BOT_ID && (
+                        <span
+                          title="Sabitlendi"
+                          aria-label="Sabitlendi"
+                          className="shrink-0 text-[#c4b5fd]/80"
+                        >
+                          <svg width={10} height={10} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                            <path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.5-1.3 2.6-2.4 3.3-.4.3-.6.7-.6 1.2V15a1 1 0 0 0 1 1h4v5l1 1 1-1v-5h4a1 1 0 0 0 1-1v-1.5c0-.5-.2-.9-.6-1.2C17.3 11.6 16 10.5 16 9z" />
+                          </svg>
+                        </span>
+                      )}
                       {other &&
                         visibleTags(peerTags[other.id] ?? []).slice(0, 2).map((tag) => (
                           <TagBadge key={tag} tag={tag} small />
