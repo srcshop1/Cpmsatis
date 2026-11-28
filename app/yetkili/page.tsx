@@ -207,6 +207,7 @@ type MemberRow = {
   banned_until?: string | null;
   ban_reason?: string | null;
   banned_by?: string | null;
+  is_bot?: boolean | null;
   created_at: string;
 };
 
@@ -316,8 +317,10 @@ export default function AdminPage() {
   async function fetchMemberRows(limit: number | "all"): Promise<MemberRow[]> {
     if (!supabase) return [];
 
+    const withoutBots = (rows: MemberRow[]) => rows.filter((row) => !row.is_bot);
+
     const fieldSets = [
-      "id, username, email, sales_count, verified_seller, staff_tag, banned, banned_until, ban_reason, banned_by, created_at",
+      "id, username, email, sales_count, verified_seller, staff_tag, banned, banned_until, ban_reason, banned_by, is_bot, created_at",
       "id, username, email, sales_count, verified_seller, staff_tag, banned, created_at",
       "id, username, email, sales_count, verified_seller, created_at",
     ];
@@ -329,7 +332,7 @@ export default function AdminPage() {
           .select(fields)
           .order("created_at", { ascending: false })
           .range(0, limit - 1);
-        if (!res.error) return (res.data ?? []) as unknown as MemberRow[];
+        if (!res.error) return withoutBots((res.data ?? []) as unknown as MemberRow[]);
         continue;
       }
 
@@ -354,7 +357,7 @@ export default function AdminPage() {
         if (all.length >= 20000) break;
       }
 
-      if (!failed) return all;
+      if (!failed) return withoutBots(all);
     }
 
     return [];

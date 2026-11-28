@@ -828,25 +828,35 @@ create or replace function public.bot_strip_html(p_html text)
 returns text language sql immutable as $$
   select nullif(
     btrim(
-      regexp_replace(
-        regexp_replace(
-          regexp_replace(
-            regexp_replace(
+      replace(
+        replace(
+          replace(
+            replace(
               regexp_replace(
-                coalesce(p_html, ''),
-                '<br\s*/?>|</p>|</div>|</li>', chr(10), 'gi'
+                regexp_replace(
+                  coalesce(p_html, ''),
+                  '<br\s*/?>|</p>|</div>|</li>',
+                  chr(10),
+                  'gi'
+                ),
+                '<[^>]*>',
+                '',
+                'g'
               ),
-              '<[^>]*>', '', 'g'
+              '&nbsp;',
+              ' '
             ),
-            '&nbsp;', ' ', 'gi'
+            '&amp;',
+            '&'
           ),
-          '&amp;', '&', 'gi'
+          '&lt;',
+          '<'
         ),
-        '&lt;', '<', 'gi'
+        '&gt;',
+        '>'
       ),
-      '&gt;', '>', 'gi'
-    ),
-    E' \n\t\r'
+      E' \n\t\r'
+    )
   ) || ''
 $$;
 
@@ -1095,3 +1105,43 @@ end; $$;
 grant execute on function public.bot_delete_broadcast(text) to authenticated;
 
 notify pgrst, 'reload schema';
+
+-- ---------- 7) Bot profili korumalı (panelden düzenleme / ban / silme yok) ----------
+create or replace function public.protect_bot_profile()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(old.is_bot, false) and auth.uid() is not null then
+    if new.username is distinct from old.username
+       or new.email is distinct from old.email
+       or new.sales_count is distinct from old.sales_count
+       or new.banned is distinct from old.banned
+       or new.banned_until is distinct from old.banned_until
+       or new.ban_reason is distinct from old.ban_reason
+       or new.verified_seller is distinct from old.verified_seller
+       or new.staff_tag is distinct from old.staff_tag
+       or new.rating is distinct from old.rating
+       or new.review_count is distinct from old.review_count
+       or new.avatar_url is distinct from old.avatar_url
+    then
+      raise exception 'Lumi Bot sistem hesabıdır; bilgileri değiştirilemez';
+    end if;
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists profiles_protect_bot on public.profiles;
+create trigger profiles_protect_bot before update on public.profiles
+for each row execute function public.protect_bot_profile();
+
+create or replace function public.protect_bot_delete()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(old.is_bot, false) and auth.uid() is not null then
+    raise exception 'Lumi Bot sistem hesabıdır; silinemez';
+  end if;
+  return old;
+end; $$;
+
+drop trigger if exists profiles_protect_bot_delete on public.profiles;
+create trigger profiles_protect_bot_delete before delete on public.profiles
+for each row execute function public.protect_bot_delete();
