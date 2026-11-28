@@ -305,7 +305,7 @@ export function UserProfileClient() {
           <div className="min-w-0 flex-1">
             <p className="selectable truncate text-lg font-extrabold">@{profile.username}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {profile.verified_seller && <VerifiedBadge small />}
+              {profile.verified_seller && !profile.is_bot && <VerifiedBadge small />}
               {sortTags(tags.filter((tag) => tag === "vip" || tag === "premium")).map((tag) => (
                 <TagBadge key={tag} tag={tag} small />
               ))}
@@ -319,7 +319,7 @@ export function UserProfileClient() {
             <Link href="/profil" className="btn btn-ghost h-8 shrink-0 px-3 text-[0.7rem]">
               Düzenle
             </Link>
-          ) : (
+          ) : profile.is_bot ? null : (
             <div className="relative shrink-0">
               <button
                 type="button"
@@ -370,6 +370,7 @@ export function UserProfileClient() {
           </p>
         )}
 
+        {!profile.is_bot && (
         <div className="mt-3 grid grid-cols-2 gap-2">
           <div className="rounded-xl border border-line-soft bg-white/3 p-2.5">
             <p className="text-[0.6rem] text-muted-2">Satıcı durumu</p>
@@ -425,7 +426,9 @@ export function UserProfileClient() {
             </p>
           </div>
         </div>
+        )}
 
+        {!profile.is_bot && (
         <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.64rem] text-muted-2">
           <span>Üyelik: {new Date(profile.created_at).toLocaleDateString("tr-TR")}</span>
           <span>·</span>
@@ -444,6 +447,7 @@ export function UserProfileClient() {
             </>
           )}
         </p>
+        )}
       </div>
 
       {profile.is_bot ? (
