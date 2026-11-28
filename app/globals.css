@@ -580,21 +580,9 @@ html {
   text-size-adjust: 100%;
 }
 
+/* Dokununca mavi parlama olmasın (kaydırmayı etkilemez) */
 body {
-  overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
-}
-
-/* Sayfa içinde geri-git sallaması olmasın, çift dokunuşta zoom yapmasın */
-a,
-button,
-[role="button"],
-label,
-.chip,
-.btn,
-.tab {
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
 }
 
 /* iOS: form alanına dokununca sayfa büyümesin (16px altı yazı büyütmeye yol açar) */
