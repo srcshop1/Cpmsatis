@@ -62,8 +62,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const buildUser = useCallback(
     async (authUser: SupabaseUser): Promise<AppUser> => {
+      const providers = Array.from(
+        new Set([
+          ...((authUser.app_metadata?.providers as string[] | undefined) ?? []),
+          ...((authUser.identities ?? []).map((identity) => identity.provider)),
+        ]),
+      );
+
       const fallback: AppUser = {
         id: authUser.id,
+        providers,
         username:
           (authUser.user_metadata?.username as string | undefined) ??
           (authUser.user_metadata?.display_name as string | undefined) ??
@@ -139,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       return {
         id: authUser.id,
+        providers,
         username: data.username ?? fallback.username,
         email: fallback.email,
         avatarUrl: data.avatar_url,

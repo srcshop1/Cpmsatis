@@ -57,13 +57,7 @@ export function ResetRequestClient() {
       return;
     }
 
-    const lock = registerSend("reset", value);
-    if (lock > 0) {
-      setError(
-        `Çok fazla deneme yaptın. ${Math.ceil(lock / 60)} dakika boyunca yeni bağlantı istenemez.`,
-      );
-    }
-
+    registerSend("reset", value);
     setSent(true);
   }
 

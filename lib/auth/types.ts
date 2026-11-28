@@ -9,6 +9,7 @@ export type AppUser = {
   verifiedSeller?: boolean | null;
   staffTag?: string | null;
   frame?: string | null;
+  providers?: string[];
   banned?: boolean | null;
   bannedUntil?: string | null;
   banReason?: string | null;

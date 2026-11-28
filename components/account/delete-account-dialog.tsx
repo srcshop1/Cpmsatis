@@ -9,11 +9,13 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 export function DeleteAccountDialog({
   open,
   email,
+  hasPassword = true,
   onClose,
   onDeleted,
 }: {
   open: boolean;
   email: string;
+  hasPassword?: boolean;
   onClose: () => void;
   onDeleted: () => void;
 }) {
@@ -45,6 +47,25 @@ export function DeleteAccountDialog({
   }, [wait]);
 
   if (!open) return null;
+
+  /** Google ile açılmış hesap: doğrulama için Google'a gönderir. */
+  async function verifyWithGoogle() {
+    if (!supabase) return;
+    setBusy(true);
+    setError(null);
+    const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}${base}/hesap-sil/`,
+        queryParams: { prompt: "select_account" },
+      },
+    });
+    if (oauthError) {
+      setBusy(false);
+      setError(`Google bağlantısı açılamadı: ${oauthError.message}`);
+    }
+  }
 
   async function handleDelete() {
     if (busy) return;
@@ -123,7 +144,9 @@ export function DeleteAccountDialog({
           geri alınamaz.
         </p>
 
-        <label className="mt-3 block text-[0.7rem] font-semibold text-muted">Şifren</label>
+        {hasPassword ? (
+          <>
+            <label className="mt-3 block text-[0.7rem] font-semibold text-muted">Şifren</label>
         <input
           className="field mt-1 h-10 text-[0.8rem]"
           type="password"
@@ -142,6 +165,16 @@ export function DeleteAccountDialog({
           onChange={(event) => setSecond(event.target.value)}
           placeholder="Şifreni bir daha yaz"
         />
+
+          </>
+        ) : (
+          <div className="mt-3 rounded-xl border border-line bg-white/4 px-3 py-2.5">
+            <p className="text-[0.72rem] leading-relaxed text-muted">
+              Bu hesap <b className="text-text">Google ile</b> açıldı, şifresi yok. Onay için Google
+              hesabınla giriş yapman yeterli.
+            </p>
+          </div>
+        )}
 
         {error && <p className="mt-2 text-[0.7rem] text-[#ffb3bb]">{error}</p>}
 
@@ -179,11 +212,19 @@ export function DeleteAccountDialog({
             </button>
             <button
               type="button"
-              onClick={handleDelete}
-              disabled={busy || wait > 0}
+              onClick={hasPassword ? handleDelete : verifyWithGoogle}
+              disabled={busy || (!hasPassword ? false : wait > 0)}
               className="btn h-10 flex-1 bg-danger/90 text-sm font-semibold text-white transition hover:bg-danger disabled:opacity-60"
             >
-              {busy ? <Spinner /> : wait > 0 ? `${Math.ceil(wait / 60)} dk` : "Bağlantı gönder"}
+              {busy ? (
+                <Spinner />
+              ) : !hasPassword ? (
+                "Google ile doğrula"
+              ) : wait > 0 ? (
+                `${Math.ceil(wait / 60)} dk`
+              ) : (
+                "Bağlantı gönder"
+              )}
             </button>
           </div>
         )}
