@@ -45,6 +45,7 @@ import { StaffBadge, VerifiedBadge } from "@/components/user-badge";
 import { FrameRing } from "@/components/frame-ring";
 import { InstallAppButton } from "@/components/pwa";
 import { DeleteAccountDialog } from "@/components/account/delete-account-dialog";
+import { EmailCodeGate } from "@/components/auth/email-code-gate";
 
 
 export default function ProfilePage() {
@@ -73,6 +74,7 @@ export default function ProfilePage() {
   const [frameBusy, setFrameBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [passwordNeedsCode, setPasswordNeedsCode] = useState(false);
   const [replyId, setReplyId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [replyBusy, setReplyBusy] = useState(false);
@@ -320,6 +322,18 @@ export default function ProfilePage() {
     }
     if (!supabase) return;
 
+    // Önce e-posta kodu ile kimlik doğrulama
+    if (!passwordNeedsCode) {
+      setPasswordNeedsCode(true);
+      return;
+    }
+
+    await applyPassword();
+  }
+
+  /** Kod doğrulandıktan sonra şifreyi yazar. */
+  async function applyPassword() {
+    if (!supabase) return;
     setPasswordState("saving");
     const { error } = await supabase.auth.updateUser({ password });
     if (error) {
@@ -329,6 +343,7 @@ export default function ProfilePage() {
     }
     setPassword("");
     setPasswordConfirm("");
+    setPasswordNeedsCode(false);
     setPasswordState("ok");
     setTimeout(() => setPasswordState("idle"), 2500);
   }
@@ -637,6 +652,16 @@ export default function ProfilePage() {
           />
         </div>
         {passwordError && <p className="mt-2 text-xs text-danger">{passwordError}</p>}
+        {passwordNeedsCode && (
+          <EmailCodeGate
+            email={user.email}
+            purpose="password"
+            title="Şifre değiştirmek için e-posta doğrulaması"
+            busy={passwordState === "saving"}
+            onVerified={() => applyPassword()}
+            onCancel={() => setPasswordNeedsCode(false)}
+          />
+        )}
         {passwordState === "ok" && (
           <p className="mt-2 inline-flex items-center gap-1 text-xs text-mint">
             <CheckIcon width={13} height={13} /> Şifren güncellendi.
@@ -645,11 +670,16 @@ export default function ProfilePage() {
         <button
           type="button"
           onClick={savePassword}
-          disabled={passwordState === "saving"}
+          disabled={passwordState === "saving" || passwordNeedsCode}
           className="btn btn-ghost mt-3 h-10 px-4 text-sm"
         >
           {passwordState === "saving" ? <Spinner /> : "Şifreyi Güncelle"}
         </button>
+        {passwordNeedsCode && (
+          <p className="mt-2 text-[0.68rem] text-muted-2">
+            Kodu girdikten sonra şifren kaydedilecek.
+          </p>
+        )}
       </section>
 
       {/* E-posta */}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EmailCodeGate } from "@/components/auth/email-code-gate";
 import { Spinner } from "@/components/ui/spinner";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -21,6 +22,7 @@ export function DeleteAccountDialog({
   const [second, setSecond] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsCode, setNeedsCode] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -28,6 +30,7 @@ export function DeleteAccountDialog({
       setSecond("");
       setError(null);
       setBusy(false);
+      setNeedsCode(false);
     }
   }, [open]);
 
@@ -58,6 +61,15 @@ export function DeleteAccountDialog({
       return;
     }
 
+    // Şifre doğru: e-posta kodu ile son onay
+    setBusy(false);
+    setNeedsCode(true);
+  }
+
+  /** E-posta kodu doğrulandıktan sonra hesabı siler. */
+  async function deleteAfterCode() {
+    if (!supabase) return;
+    setBusy(true);
     const { error: deleteError } = await supabase.rpc("delete_my_account");
     if (deleteError) {
       setBusy(false);
@@ -110,19 +122,41 @@ export function DeleteAccountDialog({
 
         {error && <p className="mt-2 text-[0.7rem] text-[#ffb3bb]">{error}</p>}
 
-        <div className="mt-4 flex gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className="btn btn-ghost h-10 flex-1 text-sm">
-            Vazgeç
-          </button>
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={busy}
-            className="btn h-10 flex-1 bg-danger/90 text-sm font-semibold text-white transition hover:bg-danger disabled:opacity-60"
-          >
-            {busy ? <Spinner /> : "Hesabımı sil"}
-          </button>
-        </div>
+        {needsCode ? (
+          <EmailCodeGate
+            email={email}
+            purpose="delete"
+            title="Son onay: e-posta kodunu gir"
+            busy={busy}
+            onVerified={() => deleteAfterCode()}
+            onCancel={() => setNeedsCode(false)}
+          />
+        ) : (
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className="btn btn-ghost h-10 flex-1 text-sm"
+            >
+              Vazgeç
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={busy}
+              className="btn h-10 flex-1 bg-danger/90 text-sm font-semibold text-white transition hover:bg-danger disabled:opacity-60"
+            >
+              {busy ? <Spinner /> : "Kodu gönder"}
+            </button>
+          </div>
+        )}
+
+        {needsCode && (
+          <p className="mt-2 text-[0.68rem] leading-relaxed text-muted-2">
+            Kod doğrulanınca hesabın <b>kalıcı olarak</b> silinecek. Bu işlem geri alınamaz.
+          </p>
+        )}
       </div>
     </div>
   );

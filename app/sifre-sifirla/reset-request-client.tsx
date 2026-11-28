@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { Spinner } from "@/components/ui/spinner";
+import { cooldownSeconds, registerSend } from "@/lib/otp";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
@@ -30,6 +31,17 @@ export function ResetRequestClient() {
       return;
     }
 
+    // Spam koruması: çok sık istek → bekleme
+    const waitSeconds = cooldownSeconds("reset", value);
+    if (waitSeconds > 0) {
+      setError(
+        waitSeconds < 60
+          ? `Çok sık deneme. ${waitSeconds} saniye sonra tekrar dene.`
+          : `Çok sık deneme. ${Math.ceil(waitSeconds / 60)} dakika sonra tekrar dene.`,
+      );
+      return;
+    }
+
     setPending(true);
     const { error: resetError } = await supabase.auth.resetPasswordForEmail(value, {
       redirectTo: `${window.location.origin}${BASE}/sifre-yenile/`,
@@ -43,6 +55,13 @@ export function ResetRequestClient() {
         setError(`Bağlantı gönderilemedi: ${resetError.message}`);
       }
       return;
+    }
+
+    const lock = registerSend("reset", value);
+    if (lock > 0) {
+      setError(
+        `Çok fazla deneme yaptın. ${Math.ceil(lock / 60)} dakika boyunca yeni bağlantı istenemez.`,
+      );
     }
 
     setSent(true);
@@ -74,6 +93,7 @@ export function ResetRequestClient() {
             onClick={() => {
               setSent(false);
               setEmail("");
+              setError(null);
             }}
             className="btn btn-ghost h-11 w-full text-sm"
           >
