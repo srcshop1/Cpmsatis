@@ -235,6 +235,7 @@ export default function AdminPage() {
   const [confirmUser, setConfirmUser] = useState<MemberRow | null>(null);
   const [banTarget, setBanTarget] = useState<MemberRow | null>(null);
   const [banAuthors, setBanAuthors] = useState<Record<string, string>>({});
+  const [allMembers, setAllMembers] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showcasePick, setShowcasePick] = useState<string[]>([]);
@@ -302,6 +303,54 @@ export default function AdminPage() {
       setChecking(false);
     });
   }, [supabase, user]);
+
+  /** Üyeleri çeker: ilk 80 ya da tümü (1000'lik sayfalar). */
+  async function fetchMemberRows(limit: number | "all"): Promise<MemberRow[]> {
+    if (!supabase) return [];
+
+    const fieldSets = [
+      "id, username, email, sales_count, verified_seller, staff_tag, banned, banned_until, ban_reason, banned_by, created_at",
+      "id, username, email, sales_count, verified_seller, staff_tag, banned, created_at",
+      "id, username, email, sales_count, verified_seller, created_at",
+    ];
+
+    for (const fields of fieldSets) {
+      if (limit !== "all") {
+        const res = await supabase
+          .from("profiles")
+          .select(fields)
+          .order("created_at", { ascending: false })
+          .range(0, limit - 1);
+        if (!res.error) return (res.data ?? []) as unknown as MemberRow[];
+        continue;
+      }
+
+      const all: MemberRow[] = [];
+      let from = 0;
+      let failed = false;
+
+      for (;;) {
+        const res = await supabase
+          .from("profiles")
+          .select(fields)
+          .order("created_at", { ascending: false })
+          .range(from, from + 999);
+        if (res.error) {
+          failed = true;
+          break;
+        }
+        const chunk = (res.data ?? []) as unknown as MemberRow[];
+        all.push(...chunk);
+        if (chunk.length < 1000) break;
+        from += 1000;
+        if (all.length >= 20000) break;
+      }
+
+      if (!failed) return all;
+    }
+
+    return [];
+  }
 
   const loadTab = useCallback(async () => {
     if (!supabase) return;
@@ -399,33 +448,7 @@ export default function AdminPage() {
       // Süresi dolmuş askıları kapat
       await supabase.rpc("expire_bans");
 
-      let { data, error } = await supabase
-        .from("profiles")
-        .select(
-          "id, username, email, sales_count, verified_seller, staff_tag, banned, banned_until, ban_reason, banned_by, created_at",
-        )
-        .order("created_at", { ascending: false })
-        .limit(80);
-
-      if (error) {
-        const retry = await supabase
-          .from("profiles")
-          .select("id, username, email, sales_count, verified_seller, staff_tag, banned, created_at")
-          .order("created_at", { ascending: false })
-          .limit(80);
-        data = retry.data as typeof data;
-      }
-
-      if (!data) {
-        const basic = await supabase
-          .from("profiles")
-          .select("id, username, email, sales_count, verified_seller, created_at")
-          .order("created_at", { ascending: false })
-          .limit(80);
-        data = basic.data as typeof data;
-      }
-
-      const rows = (data ?? []) as unknown as MemberRow[];
+      const rows = await fetchMemberRows(allMembers ? "all" : 80);
       setMembers(rows);
 
       // Askıya alan yetkililerin adları
@@ -537,11 +560,19 @@ export default function AdminPage() {
         suspectSales: suspectSales ?? 0,
       });
     }
-  }, [supabase, tab, loadProfiles]);
+  }, [supabase, tab, loadProfiles, allMembers]);
 
   useEffect(() => {
     if (role) void loadTab();
   }, [role, loadTab]);
+
+  // "Tümünü göster" açılıp kapandığında listeyi yenile
+  useEffect(() => {
+    if (!role) return;
+    if (tab !== "members" && tab !== "usersDetails") return;
+    void loadTab();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allMembers]);
 
   // Günün özeti: panel açılır açılmaz tek bakışta durum
   useEffect(() => {
@@ -2101,6 +2132,14 @@ export default function AdminPage() {
               onChange={(event) => setMemberQuery(event.target.value)}
               placeholder="Üye ara (kullanıcı adı)"
             />
+
+            <button
+              type="button"
+              onClick={() => setAllMembers((value) => !value)}
+              className="chip px-2.5 py-1.5 text-[0.66rem]"
+            >
+              {allMembers ? "İlk 80'e dön" : "Tümünü göster (tüm hesaplar)"}
+            </button>
 
             <button
               type="button"
