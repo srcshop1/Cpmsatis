@@ -484,22 +484,68 @@ export function FbtbMenu() {
     if (!target) return setError("Takip edilecek kullanıcı adını yaz.");
     if (count < 1) return setError("Kaç üyenin takip edeceğini yaz.");
     setBusy("follow");
-    const { data, error: rpcError } = await supabase.rpc("fbtb_follow_members", {
-      p_target: target,
-      p_count: count,
-    });
-    setBusy(null);
-    if (rpcError) return setError(rpcError.message);
-    const row = (data ?? {}) as Record<string, unknown>;
-    if (row.error === "no_user") return setError(`"${target}" kullanıcısı bulunamadı.`);
-    if (row.error === "insufficient") {
-      return setError(
-        `Yetersiz üye: elinde ${num(row.available)} sahte üye var, ${num(
+
+    const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+    let added = 0;
+    let remaining = 0;
+    let username = target;
+    let failure: string | null = null;
+
+    // Sunucu 20 saniyelik dilimlerde takip yazar; kalan varsa devam edilir.
+    for (let i = 0; i < 60; i += 1) {
+      await ensureSession();
+      const left = Math.max(count - added, 0);
+      if (left <= 0) break;
+
+      const { data, error: rpcError } = await supabase.rpc("fbtb_follow_members", {
+        p_target: target,
+        p_count: left,
+      });
+
+      if (rpcError) {
+        if (/failed to fetch|network|load failed/i.test(rpcError.message)) {
+          failure = "Bağlantı koptu. Tekrar dene — eklenen takipler korunur.";
+        } else if (/statement timeout/i.test(rpcError.message)) {
+          failure = "Takip çok uzun sürdü ve kesildi. Daha küçük sayıyla dene.";
+        } else {
+          failure = rpcError.message;
+        }
+        break;
+      }
+
+      const row = (data ?? {}) as Record<string, unknown>;
+      if (row.error === "no_user") {
+        failure = `"${target}" kullanıcısı bulunamadı.`;
+        break;
+      }
+      if (row.error === "insufficient") {
+        failure = `Yetersiz üye: elinde ${num(row.available)} sahte üye var, ${num(
           row.requested,
-        )} istendi. Önce toplu üye oluştur.`,
-      );
+        )} istendi. Önce toplu üye oluştur.`;
+        break;
+      }
+
+      username = String(row.username ?? target);
+      added += num(row.added);
+      remaining = num(row.remaining);
+      setNotice(`${added} üye @${username} kullanıcısını takip etti…`);
+
+      if (remaining <= 0 || num(row.added) === 0) break;
+      await pause(300);
     }
-    setNotice(`${num(row.added)} üye @${String(row.username ?? target)} kullanıcısını takip etti.`);
+
+    setBusy(null);
+    if (failure) {
+      if (added > 0) {
+        setNotice(`${added} üye @${username} kullanıcısını takip etti. ${failure}`);
+      } else {
+        setError(failure);
+      }
+      void load();
+      return;
+    }
+
+    setNotice(`${added} üye @${username} kullanıcısını takip etti.`);
     void load();
   }
 
