@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { BotMessageCard } from "@/components/bot/bot-message-card";
+import { FbtbMenu } from "@/components/bot/fbtb-menu";
 import { ImageViewer } from "@/components/image-viewer";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -33,6 +34,7 @@ const HOLO_BUBBLE: Record<string, string> = {
   owner: "bubble-holo-owner",
   moderator: "bubble-holo-moderator",
   bot: "bubble-holo-bot",
+  fbtb: "bubble-holo-bot",
 };
 
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -109,6 +111,7 @@ export function ChatClient() {
   const [other, setOther] = useState<ProfileMini | null>(null);
   const [otherTags, setOtherTags] = useState<string[]>([]);
   const isBot = Boolean(other?.is_bot);
+  const isFbtb = (other?.staff_tag ?? "").toLowerCase() === "fbtb";
   const [messages, setMessages] = useState<Message[]>([]);
   const [listing, setListing] = useState<{ id: string; title: string; price: number; images: string[] | null } | null>(null);
   const [imageViewer, setImageViewer] = useState<string | null>(null);
@@ -357,8 +360,8 @@ export function ChatClient() {
   }, [messages.length]);
 
   async function handleSend() {
-    if (isBot) {
-      setError("Lumi Bot'a mesaj gönderemezsin.");
+    if (isBot && !(isFbtb && staffRole === "owner")) {
+      setError(isFbtb ? "Bu bota yalnızca kurucu mesaj gönderebilir." : "Lumi Bot'a mesaj gönderemezsin.");
       return;
     }
 
@@ -368,6 +371,20 @@ export function ChatClient() {
     if (!body) return;
     if (blocked) {
       setError("Bu sohbette engelleme var, mesaj gönderilemez.");
+      return;
+    }
+
+    // FBTB komutu: mesaj olarak gitmez, menüyü açar
+    if (isFbtb && body.toLowerCase().replace(/\s+/g, "") === "/botmenu") {
+      setDraft("");
+      setReplyTo(null);
+      setError(null);
+      const { error: cmdError } = await supabase.rpc("fbtb_command", { p_command: "/botmenu" });
+      if (cmdError) {
+        setError(cmdError.message);
+        return;
+      }
+      await refreshRef.current?.();
       return;
     }
 
@@ -795,6 +812,14 @@ export function ChatClient() {
               !mine && other?.staff_tag
                 ? HOLO_BUBBLE[String(other.staff_tag).toLowerCase()] ?? ""
                 : "";
+            if (message.kind === "fbtb_menu") {
+              return (
+                <div key={message.id} id={`msg-${message.id}`} className="w-full">
+                  <FbtbMenu />
+                </div>
+              );
+            }
+
             return (
               <div
                 key={message.id}
@@ -1005,7 +1030,7 @@ export function ChatClient() {
           </div>
         )}
 
-        {isBot ? (
+        {isBot && !(isFbtb && staffRole === "owner") ? (
           <div className="mt-2 rounded-xl border border-[#8b5cf6]/30 bg-[#8b5cf6]/8 px-3.5 py-3 text-center">
             <p className="text-[0.75rem] font-semibold text-[#d8c7ff]">🤖 Lumi Bot bir bot hesabıdır</p>
             <p className="mt-1 text-[0.7rem] leading-relaxed text-muted-2">
@@ -1015,7 +1040,11 @@ export function ChatClient() {
           </div>
         ) : null}
 
-        <div className={`mt-2 flex items-end gap-2 pb-2 ${isBot ? "hidden" : ""}`}>
+        <div
+          className={`mt-2 flex items-end gap-2 pb-2 ${
+            isBot && !(isFbtb && staffRole === "owner") ? "hidden" : ""
+          }`}
+        >
           <button
             type="button"
             onClick={() => setPlusOpen((prev) => !prev)}

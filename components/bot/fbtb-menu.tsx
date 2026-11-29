@@ -1,0 +1,408 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Spinner } from "@/components/ui/spinner";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { EMPTY_DRAFT, mergeDraft, toNumber, type FbtbDraft } from "@/lib/fbtb";
+
+type MenuState = {
+  is_open: boolean;
+  members: number;
+  pending: number;
+  follows: number;
+  messages: number;
+};
+
+type UserHit = { id: string; username: string; avatar_url: string | null };
+type ListingHit = { id: string; title: string; price: number | string; username: string };
+
+function num(value: unknown) {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function FbtbMenu() {
+  const supabase = useMemo(() => getSupabaseBrowserClient(), []);
+  const [state, setState] = useState<MenuState | null>(null);
+  const [draft, setDraft] = useState<FbtbDraft>(EMPTY_DRAFT);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [userHits, setUserHits] = useState<UserHit[]>([]);
+  const [listingQuery, setListingQuery] = useState("");
+  const [listingHits, setListingHits] = useState<ListingHit[]>([]);
+  const saveTimer = useRef<number | null>(null);
+
+  const load = useCallback(async () => {
+    if (!supabase) return;
+    const { data, error: rpcError } = await supabase.rpc("fbtb_menu_get");
+    if (rpcError) {
+      setError(rpcError.message);
+      return;
+    }
+    const row = (data ?? {}) as Record<string, unknown>;
+    setState({
+      is_open: Boolean(row.is_open),
+      members: num(row.members),
+      pending: num(row.pending),
+      follows: num(row.follows),
+      messages: num(row.messages),
+    });
+    setDraft(mergeDraft(row.draft));
+  }, [supabase]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  function update(patch: Partial<FbtbDraft>) {
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      if (!supabase) return;
+      void supabase.rpc("fbtb_menu_save", { p_patch: next });
+    }, 350);
+  }
+
+  async function close() {
+    setNotice(null);
+    setError(null);
+    if (!supabase) return;
+    await supabase.rpc("fbtb_menu_close");
+    setState((prev) => (prev ? { ...prev, is_open: false } : prev));
+  }
+
+  async function reopen() {
+    if (!supabase) return;
+    await supabase.rpc("fbtb_menu_save", { p_patch: {} });
+    setState((prev) => (prev ? { ...prev, is_open: true } : prev));
+  }
+
+  async function createMembers() {
+    if (!supabase) return;
+    setNotice(null);
+    setError(null);
+    const count = toNumber(draft.count, 0);
+    const perHour = toNumber(draft.perHour, 0);
+    if (count < 1) return setError("Kaç üye oluşturulacağını yaz.");
+    if (perHour < 1) return setError("Saatte kaç üye oluşturulacağını yaz.");
+    setBusy("create");
+    const { data, error: rpcError } = await supabase.rpc("fbtb_create_members", {
+      p_count: count,
+      p_per_hour: perHour,
+      p_name: draft.name.trim(),
+    });
+    setBusy(null);
+    if (rpcError) return setError(rpcError.message);
+    const row = (data ?? {}) as Record<string, unknown>;
+    setNotice(
+      `${num(row.created)} üye şimdi oluşturuldu.` +
+        (num(row.remaining) > 0
+          ? ` Kalan ${num(row.remaining)} üye saatte ${perHour} tane olacak şekilde üretilecek.`
+          : ""),
+    );
+    void load();
+  }
+
+  async function doFollow() {
+    if (!supabase) return;
+    setNotice(null);
+    setError(null);
+    const target = draft.followTarget.trim();
+    const count = toNumber(draft.followCount, 0);
+    if (!target) return setError("Takip edilecek kullanıcı adını yaz.");
+    if (count < 1) return setError("Kaç üyenin takip edeceğini yaz.");
+    setBusy("follow");
+    const { data, error: rpcError } = await supabase.rpc("fbtb_follow_members", {
+      p_target: target,
+      p_count: count,
+    });
+    setBusy(null);
+    if (rpcError) return setError(rpcError.message);
+    const row = (data ?? {}) as Record<string, unknown>;
+    if (row.error === "no_user") return setError(`"${target}" kullanıcısı bulunamadı.`);
+    if (row.error === "insufficient") {
+      return setError(
+        `Yetersiz üye: elinde ${num(row.available)} sahte üye var, ${num(
+          row.requested,
+        )} istendi. Önce toplu üye oluştur.`,
+      );
+    }
+    setNotice(`${num(row.added)} üye @${String(row.username ?? target)} kullanıcısını takip etti.`);
+    void load();
+  }
+
+  async function sendMessages() {
+    if (!supabase) return;
+    setNotice(null);
+    setError(null);
+    const target = draft.dmTarget.trim();
+    const count = toNumber(draft.dmCount, 0);
+    if (!target) return setError("Mesaj gönderilecek kişinin kullanıcı adını yaz.");
+    if (!draft.dmListing) return setError("Önce bir ilan seç.");
+    if (count < 1) return setError("Kaç üyenin mesaj göndereceğini yaz.");
+    setBusy("dm");
+    const { data, error: rpcError } = await supabase.rpc("fbtb_message_listing", {
+      p_target: target,
+      p_listing: draft.dmListing,
+      p_count: count,
+    });
+    setBusy(null);
+    if (rpcError) return setError(rpcError.message);
+    const row = (data ?? {}) as Record<string, unknown>;
+    if (row.error === "no_user") return setError(`"${target}" kullanıcısı bulunamadı.`);
+    if (row.error === "no_listing") return setError("Seçilen ilan bulunamadı (kaldırılmış olabilir).");
+    setNotice(`${num(row.sent)} üye @${String(row.username ?? target)} kişisine mesaj gönderdi.`);
+    void load();
+  }
+
+  async function searchUsers(q: string) {
+    update({ followTarget: q });
+    if (!supabase || q.trim().length < 2) {
+      setUserHits([]);
+      return;
+    }
+    const { data } = await supabase.rpc("fbtb_search_users", { p_q: q.trim() });
+    setUserHits(((data ?? []) as UserHit[]).slice(0, 5));
+  }
+
+  async function searchListings(q: string) {
+    setListingQuery(q);
+    if (!supabase) return;
+    const { data } = await supabase.rpc("fbtb_search_listings", { p_q: q.trim() });
+    setListingHits(((data ?? []) as ListingHit[]).slice(0, 5));
+  }
+
+  if (!state) {
+    return (
+      <div className="w-full rounded-2xl border border-[#7c3aed]/40 bg-[#140b26]/80 p-4">
+        <p className="py-6 text-center text-xs text-muted-2">Menü yükleniyor…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full overflow-hidden rounded-2xl border border-[#7c3aed]/45 bg-gradient-to-b from-[#160c29] via-[#120a20] to-[#0c0716] shadow-[0_18px_60px_-30px_rgba(124,58,237,0.9)]">
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-[0.8rem] font-extrabold text-[#e9d5ff]">FBTB Yönetim Menüsü</p>
+          <p className="text-[0.62rem] text-[#a78bfa]">
+            {state.members} üye · {state.pending} sırada · {state.follows} takip · {state.messages} mesaj
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => (state.is_open ? void close() : void reopen())}
+          className="shrink-0 rounded-lg border border-white/15 px-2 py-1 text-[0.62rem] font-semibold text-[#c4b5fd] hover:bg-white/10"
+        >
+          {state.is_open ? "Kapat" : "Menüyü aç"}
+        </button>
+      </div>
+
+      {!state.is_open ? (
+        <p className="px-3 py-4 text-[0.72rem] leading-relaxed text-muted-2">
+          Menü kapatıldı. Kaldığın yerden devam etmek için sohbete tekrar{" "}
+          <span className="font-semibold text-[#c4b5fd]">/botmenu</span> yaz.
+        </p>
+      ) : (
+        <div className="space-y-2 p-2.5">
+          {(notice || error) && (
+            <p
+              className={`rounded-lg border px-2.5 py-2 text-[0.68rem] leading-relaxed ${
+                error
+                  ? "border-danger/40 bg-danger/10 text-[#ffb3bb]"
+                  : "border-mint/40 bg-mint/10 text-mint"
+              }`}
+            >
+              {error ?? notice}
+            </p>
+          )}
+
+          {/* 1) Toplu üye oluştur */}
+          <section className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+            <p className="text-[0.74rem] font-bold text-text">Toplu üye oluştur</p>
+            <p className="mt-0.5 text-[0.62rem] leading-relaxed text-muted-2">
+              İsim boş bırakılırsa rastgele isim verilir. İsim yazarsan numaralı olur: Kemal1,
+              Kemal2, Kemal3…
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <label className="text-[0.62rem] text-muted">
+                Kaç üye?
+                <input
+                  className="field mt-1 h-9 text-[0.78rem]"
+                  inputMode="numeric"
+                  value={draft.count}
+                  onChange={(event) => update({ count: event.target.value.replace(/\D/g, "") })}
+                  placeholder="10"
+                />
+              </label>
+              <label className="text-[0.62rem] text-muted">
+                Saatte kaç üye?
+                <input
+                  className="field mt-1 h-9 text-[0.78rem]"
+                  inputMode="numeric"
+                  value={draft.perHour}
+                  onChange={(event) => update({ perHour: event.target.value.replace(/\D/g, "") })}
+                  placeholder="10"
+                />
+              </label>
+            </div>
+            <label className="mt-2 block text-[0.62rem] text-muted">
+              İsim (opsiyonel)
+              <input
+                className="field mt-1 h-9 text-[0.78rem]"
+                value={draft.name}
+                onChange={(event) => update({ name: event.target.value })}
+                maxLength={16}
+                placeholder="Kemal"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => void createMembers()}
+              disabled={busy !== null}
+              className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#7c3aed] to-[#4c1d95] text-[0.74rem] font-bold text-white disabled:opacity-60"
+            >
+              {busy === "create" ? <Spinner /> : null} Oluştur
+            </button>
+          </section>
+
+          {/* 2) Takip ettir */}
+          <section className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+            <p className="text-[0.74rem] font-bold text-text">Üyelere takip ettir</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <label className="text-[0.62rem] text-muted">
+                Kullanıcı adı
+                <input
+                  className="field mt-1 h-9 text-[0.78rem]"
+                  value={draft.followTarget}
+                  onChange={(event) => void searchUsers(event.target.value)}
+                  placeholder="kullanici"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="text-[0.62rem] text-muted">
+                Kaç üye?
+                <input
+                  className="field mt-1 h-9 text-[0.78rem]"
+                  inputMode="numeric"
+                  value={draft.followCount}
+                  onChange={(event) =>
+                    update({ followCount: event.target.value.replace(/\D/g, "") })
+                  }
+                  placeholder="10"
+                />
+              </label>
+            </div>
+            {userHits.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {userHits.map((hit) => (
+                  <button
+                    key={hit.id}
+                    type="button"
+                    onClick={() => {
+                      update({ followTarget: hit.username });
+                      setUserHits([]);
+                    }}
+                    className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[0.62rem] text-muted hover:text-text"
+                  >
+                    @{hit.username}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => void doFollow()}
+              disabled={busy !== null}
+              className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[#7c3aed]/60 bg-[#7c3aed]/20 text-[0.74rem] font-bold text-[#e9d5ff] disabled:opacity-60"
+            >
+              {busy === "follow" ? <Spinner /> : null} Takip ettir
+            </button>
+          </section>
+
+          {/* 3) İlana mesaj gönder */}
+          <section className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+            <p className="text-[0.74rem] font-bold text-text">İlan hakkında mesaj gönder</p>
+            <p className="mt-0.5 text-[0.62rem] leading-relaxed text-muted-2">
+              Seçilen üyeler, seçilen kişiye o ilanı sorarak DM atar.
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <label className="text-[0.62rem] text-muted">
+                Kişi (kullanıcı adı)
+                <input
+                  className="field mt-1 h-9 text-[0.78rem]"
+                  value={draft.dmTarget}
+                  onChange={(event) => update({ dmTarget: event.target.value })}
+                  placeholder="kullanici"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="text-[0.62rem] text-muted">
+                Kaç üye?
+                <input
+                  className="field mt-1 h-9 text-[0.78rem]"
+                  inputMode="numeric"
+                  value={draft.dmCount}
+                  onChange={(event) => update({ dmCount: event.target.value.replace(/\D/g, "") })}
+                  placeholder="10"
+                />
+              </label>
+            </div>
+
+            <label className="mt-2 block text-[0.62rem] text-muted">
+              İlan ara
+              <input
+                className="field mt-1 h-9 text-[0.78rem]"
+                value={listingQuery}
+                onChange={(event) => void searchListings(event.target.value)}
+                placeholder="ilan başlığı"
+                autoComplete="off"
+              />
+            </label>
+            {draft.dmListing && (
+              <p className="mt-1 truncate text-[0.62rem] text-mint">
+                Seçili: {draft.dmListingLabel || draft.dmListing}
+              </p>
+            )}
+            {listingHits.length > 0 && (
+              <div className="mt-1 space-y-1">
+                {listingHits.map((hit) => (
+                  <button
+                    key={hit.id}
+                    type="button"
+                    onClick={() => {
+                      update({
+                        dmListing: hit.id,
+                        dmListingLabel: hit.title,
+                        dmTarget: draft.dmTarget || hit.username,
+                      });
+                      setListingHits([]);
+                    }}
+                    className="block w-full truncate rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 text-left text-[0.64rem] text-muted hover:text-text"
+                  >
+                    {hit.title} · @{hit.username}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => void sendMessages()}
+              disabled={busy !== null}
+              className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[#7c3aed]/60 bg-[#7c3aed]/20 text-[0.74rem] font-bold text-[#e9d5ff] disabled:opacity-60"
+            >
+              {busy === "dm" ? <Spinner /> : null} Mesaj gönder
+            </button>
+          </section>
+
+          <p className="px-1 text-[0.58rem] leading-relaxed text-muted-2">
+            Bu menü yalnızca kurucuya görünür. Girdiğin değerler kaydedilir; menüyü kapatsan bile
+            /botmenu yazınca kaldığın yerden devam eder.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
