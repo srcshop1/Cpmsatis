@@ -103,7 +103,7 @@ export function FbtbMenu() {
         void load();
         void loadMembers();
       })();
-    }, 4000);
+    }, 2000);
     return () => window.clearInterval(timer);
   }, [supabase, state, load, loadMembers]);
 
@@ -120,7 +120,14 @@ export function FbtbMenu() {
       p_visible: draft.visible === "1",
     });
     setBusy(null);
-    if (rpcError) return setError(rpcError.message);
+    if (rpcError) {
+      if (/statement timeout/i.test(rpcError.message)) {
+        return setError(
+          "Üretim çok uzun sürdü ve kesildi. Daha küçük sayıyla tekrar dene; kalanlar arka planda devam eder.",
+        );
+      }
+      return setError(rpcError.message);
+    }
     const row = (data ?? {}) as Record<string, unknown>;
     const queued = num(row.queued);
     setNotice(
@@ -176,7 +183,14 @@ export function FbtbMenu() {
     setBusy("stop");
     const { data, error: rpcError } = await supabase.rpc("fbtb_stop_production");
     setBusy(null);
-    if (rpcError) return setError(rpcError.message);
+    if (rpcError) {
+      if (/could not find the function|schema cache|PGRST202/i.test(rpcError.message)) {
+        return setError(
+          "Durdurma henüz sunucuda yok. supabase/fbtb-uretim-durdur.sql dosyasını bir kez çalıştır.",
+        );
+      }
+      return setError(rpcError.message);
+    }
     const row = (data ?? {}) as Record<string, unknown>;
     setNotice(
       `Üretim durduruldu. ${num(row.cancelled)} üye iptal edildi, oluşanlar kaldı. Toplam: ${num(
