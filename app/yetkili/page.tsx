@@ -326,9 +326,6 @@ export default function AdminPage() {
   async function fetchMemberRows(limit: number | "all"): Promise<MemberRow[]> {
     if (!supabase) return [];
 
-    const withoutBots = (rows: MemberRow[]) =>
-      rows.filter((row) => !row.is_bot && !row.hidden_from_panel);
-
     const fieldSets = [
       "id, username, email, sales_count, verified_seller, staff_tag, banned, banned_until, ban_reason, banned_by, is_bot, hidden_from_panel, created_at",
       "id, username, email, sales_count, verified_seller, staff_tag, banned, created_at",
@@ -336,13 +333,24 @@ export default function AdminPage() {
     ];
 
     for (const fields of fieldSets) {
+      const hasFlags = fields.includes("hidden_from_panel");
+
+      // Botlar ve panelde gizli (üretilmiş) üyeler SUNUCUDA elenir:
+      // böylece ilk 80 / 20.000 sınırı gerçek üyeler için çalışır.
+      const build = (from?: number, to?: number) => {
+        let query = supabase.from("profiles").select(fields).order("created_at", { ascending: false });
+        if (hasFlags) {
+          query = query
+            .or("is_bot.eq.false,is_bot.is.null")
+            .or("hidden_from_panel.eq.false,hidden_from_panel.is.null");
+        }
+        if (from !== undefined) query = query.range(from, to ?? from);
+        return query;
+      };
+
       if (limit !== "all") {
-        const res = await supabase
-          .from("profiles")
-          .select(fields)
-          .order("created_at", { ascending: false })
-          .range(0, limit - 1);
-        if (!res.error) return withoutBots((res.data ?? []) as unknown as MemberRow[]);
+        const res = await build(0, limit - 1);
+        if (!res.error) return (res.data ?? []) as unknown as MemberRow[];
         continue;
       }
 
@@ -351,11 +359,7 @@ export default function AdminPage() {
       let failed = false;
 
       for (;;) {
-        const res = await supabase
-          .from("profiles")
-          .select(fields)
-          .order("created_at", { ascending: false })
-          .range(from, from + 999);
+        const res = await build(from, from + 999);
         if (res.error) {
           failed = true;
           break;
@@ -367,7 +371,7 @@ export default function AdminPage() {
         if (all.length >= 20000) break;
       }
 
-      if (!failed) return withoutBots(all);
+      if (!failed) return all;
     }
 
     return [];
