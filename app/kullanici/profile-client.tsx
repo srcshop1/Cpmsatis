@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { useAuth } from "@/components/auth/auth-provider";
 import {
+  ChevronDownIcon,
   ChevronLeftIcon,
   FlagIcon,
   MailIcon,
@@ -429,24 +430,36 @@ export function UserProfileClient() {
             <button
               type="button"
               onClick={() => void openFollowList("followers")}
-              className={`rounded-xl border px-2.5 py-1.5 text-[0.68rem] font-semibold ${
+              aria-expanded={followList === "followers"}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[0.68rem] font-semibold transition ${
                 followList === "followers"
                   ? "border-accent/60 bg-accent/10 text-text"
                   : "border-line-soft bg-white/3 text-muted"
               }`}
             >
               <span className="font-bold text-text">{followCounts.followers}</span> takipçi
+              <ChevronDownIcon
+                width={12}
+                height={12}
+                className={`transition-transform ${followList === "followers" ? "rotate-180" : ""}`}
+              />
             </button>
             <button
               type="button"
               onClick={() => void openFollowList("following")}
-              className={`rounded-xl border px-2.5 py-1.5 text-[0.68rem] font-semibold ${
+              aria-expanded={followList === "following"}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[0.68rem] font-semibold transition ${
                 followList === "following"
                   ? "border-accent/60 bg-accent/10 text-text"
                   : "border-line-soft bg-white/3 text-muted"
               }`}
             >
               <span className="font-bold text-text">{followCounts.following}</span> takip
+              <ChevronDownIcon
+                width={12}
+                height={12}
+                className={`transition-transform ${followList === "following" ? "rotate-180" : ""}`}
+              />
             </button>
             {user?.id && user.id !== profile.id && (
               <button
@@ -467,9 +480,19 @@ export function UserProfileClient() {
 
         {!profile.is_bot && followList && (
           <div className="mt-2 rounded-xl border border-line-soft bg-white/3 p-2">
-            <p className="px-1 text-[0.62rem] font-semibold text-muted">
-              {followList === "followers" ? "Takipçiler" : "Takip ettikleri"}
-            </p>
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="text-[0.62rem] font-bold uppercase tracking-[0.08em] text-muted">
+                {followList === "followers" ? "Takipçiler" : "Takip edilenler"}
+              </p>
+              <button
+                type="button"
+                onClick={() => setFollowList(null)}
+                aria-label="Menüyü kapat"
+                className="grid h-5 w-5 place-items-center rounded-md text-muted-2 hover:bg-white/6 hover:text-text"
+              >
+                <ChevronDownIcon width={12} height={12} className="rotate-180" />
+              </button>
+            </div>
             {followRows.length === 0 ? (
               <p className="px-1 py-2 text-[0.66rem] text-muted-2">Henüz kimse yok.</p>
             ) : (
