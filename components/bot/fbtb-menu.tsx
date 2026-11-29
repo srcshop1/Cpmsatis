@@ -36,6 +36,18 @@ export function FbtbMenu() {
   const saveTimer = useRef<number | null>(null);
   const tickBusy = useRef(false);
 
+  /** Sekme arka planda kalınca token düşer: RPC öncesi oturumu tazele. */
+  const ensureSession = useCallback(async () => {
+    if (!supabase) return false;
+    const { data } = await supabase.auth.getSession();
+    const expiresAt = (data.session?.expires_at ?? 0) * 1000;
+    if (!data.session || expiresAt - Date.now() < 120_000) {
+      const { error: refreshError } = await supabase.auth.refreshSession();
+      if (refreshError) return false;
+    }
+    return true;
+  }, [supabase]);
+
   const load = useCallback(async () => {
     if (!supabase) return;
     const { data, error: rpcError } = await supabase.rpc("fbtb_menu_get");
@@ -56,7 +68,17 @@ export function FbtbMenu() {
 
   const loadMembers = useCallback(async () => {
     if (!supabase) return;
-    const { data } = await supabase.rpc("fbtb_list_members", { p_limit: 300 });
+    await ensureSession();
+    const { data, error: listError } = await supabase.rpc("fbtb_list_members", { p_limit: 300 });
+    if (listError) {
+      await supabase.auth.refreshSession();
+      const retry = await supabase.rpc("fbtb_list_members", { p_limit: 300 });
+      if (retry.error) return;
+      const retryRows = ((retry.data ?? []) as { id: string; username: string }[]) ?? [];
+      setMembers(retryRows.map((row) => ({ id: row.id, username: row.username })));
+      setSelected((prev) => prev.filter((id) => retryRows.some((row) => row.id === id)));
+      return;
+    }
     const rows = ((data ?? []) as { id: string; username: string }[]) ?? [];
     setMembers(rows.map((row) => ({ id: row.id, username: row.username })));
     setSelected((prev) => prev.filter((id) => rows.some((row) => row.id === id)));
@@ -66,6 +88,20 @@ export function FbtbMenu() {
     void load();
     void loadMembers();
   }, [load, loadMembers]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      void (async () => {
+        await ensureSession();
+        void load();
+        void loadMembers();
+      })();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [ensureSession, load, loadMembers]);
 
   function update(patch: Partial<FbtbDraft>) {
     const next = { ...draft, ...patch };
@@ -107,6 +143,7 @@ export function FbtbMenu() {
           continue;
         }
         tickBusy.current = true;
+        await ensureSession();
         const { data, error: tickError } = await supabase.rpc("fbtb_tick");
         tickBusy.current = false;
         if (stopped) return;
@@ -117,6 +154,10 @@ export function FbtbMenu() {
         if (rounds % 3 === 0) {
           void load();
           void loadMembers();
+        }
+
+        if (tickError) {
+          await supabase.auth.refreshSession();
         }
 
         if (tickError || made === 0) {
@@ -212,6 +253,7 @@ export function FbtbMenu() {
 
     // ---- Hızlı yol: 8 paralel çağrı x 2.000 üye ----
     for (let round = 0; round < 400; round += 1) {
+      await ensureSession();
       const results = await Promise.all(
         Array.from({ length: PARALLEL }, () =>
           supabase.rpc("fbtb_delete_all_members", { p_chunk: CHUNK }),
@@ -224,6 +266,7 @@ export function FbtbMenu() {
           fast = false;
           break;
         }
+        await supabase.auth.refreshSession();
         fails += 1;
         if (fails > 6) {
           setBusy(null);
@@ -257,10 +300,12 @@ export function FbtbMenu() {
     if (!fast) {
       let slowFails = 0;
       for (let round = 0; round < 3000; round += 1) {
+        await ensureSession();
         const { data: listData, error: listError } = await supabase.rpc("fbtb_list_members", {
           p_limit: 1000,
         });
         if (listError) {
+          await supabase.auth.refreshSession();
           slowFails += 1;
           if (slowFails > 5) {
             setBusy(null);
