@@ -169,6 +169,24 @@ export function FbtbMenu() {
     void loadMembers();
   }
 
+  async function stopProduction() {
+    if (!supabase) return;
+    setNotice(null);
+    setError(null);
+    setBusy("stop");
+    const { data, error: rpcError } = await supabase.rpc("fbtb_stop_production");
+    setBusy(null);
+    if (rpcError) return setError(rpcError.message);
+    const row = (data ?? {}) as Record<string, unknown>;
+    setNotice(
+      `Üretim durduruldu. ${num(row.cancelled)} üye iptal edildi, oluşanlar kaldı. Toplam: ${num(
+        row.total,
+      )}`,
+    );
+    void load();
+    void loadMembers();
+  }
+
   async function doFollow() {
     if (!supabase) return;
     setNotice(null);
@@ -357,6 +375,25 @@ export function FbtbMenu() {
             >
               {busy === "create" ? <Spinner /> : null} Oluştur
             </button>
+
+            {state.pending > 0 && (
+              <div className="mt-2 rounded-lg border border-[#f59e0b]/45 bg-[#f59e0b]/10 p-2">
+                <p className="text-[0.64rem] font-semibold text-[#fcd34d]">
+                  Üretim sürüyor: {state.pending} üye kaldı
+                </p>
+                <p className="mt-0.5 text-[0.58rem] leading-relaxed text-[#fcd34d]/80">
+                  Kapatmadan da durdurabilirsin. O ana kadar oluşan üyeler silinmez.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void stopProduction()}
+                  disabled={busy !== null}
+                  className="mt-1.5 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[#f59e0b]/60 bg-[#f59e0b]/20 text-[0.68rem] font-bold text-[#fcd34d] disabled:opacity-60"
+                >
+                  {busy === "stop" ? <Spinner /> : null} Üretimi durdur
+                </button>
+              </div>
+            )}
           </section>
 
           {/* 2) Takip ettir */}
