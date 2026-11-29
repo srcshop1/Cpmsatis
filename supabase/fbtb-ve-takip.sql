@@ -133,6 +133,8 @@ begin
     );
   end if;
 
+  perform set_config('app.bot_admin', 'on', true);
+
   insert into public.profiles (id, username, email, bio, is_bot, staff_tag, rating, review_count, sales_count)
   values (
     v_bot, v_name, null,
@@ -143,6 +145,8 @@ begin
     is_bot = true,
     staff_tag = 'fbtb'
   where profiles.staff_tag is distinct from 'fbtb';
+
+  perform set_config('app.bot_admin', 'off', true);
 
   return v_bot;
 end; $$;
