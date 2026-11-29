@@ -172,17 +172,47 @@ export function FbtbMenu() {
     setError(null);
     setBusy("deleteAll");
 
+    // Bekleyen üretim varsa durdur (fonksiyon yoksa sorun değil)
+    void supabase.rpc("fbtb_stop_production");
+
     let done = 0;
-    let remaining = -1;
-    for (let i = 0; i < 500; i += 1) {
-      const { data, error: rpcError } = await supabase.rpc("fbtb_delete_all_members");
-      if (rpcError) {
-        setBusy(null);
-        if (/statement timeout/i.test(rpcError.message)) {
-          return setError("Silme uzun sürdü ve kesildi. Butona tekrar bas, kaldığı yerden devam eder.");
+    let remaining: number | null = null;
+    let fails = 0;
+
+    for (let step = 0; step < 5000; step += 1) {
+      const { data: listData, error: listError } = await supabase.rpc("fbtb_list_members", {
+        p_limit: 200,
+      });
+      if (listError) {
+        fails += 1;
+        if (fails > 5) {
+          setBusy(null);
+          return setError("Üye listesi alınamadı. Sayfayı yenileyip tekrar dene.");
         }
-        return setError(rpcError.message);
+        await new Promise((resolve) => window.setTimeout(resolve, 600));
+        continue;
       }
+
+      const ids = ((listData ?? []) as { id: string }[]).map((row) => row.id);
+      if (ids.length === 0) {
+        remaining = 0;
+        break;
+      }
+
+      const { data, error: rpcError } = await supabase.rpc("fbtb_delete_members", { p_ids: ids });
+      if (rpcError) {
+        fails += 1;
+        if (fails > 5) {
+          setBusy(null);
+          return setError(
+            "Silme sürekli kesiliyor. Sayfayı yenileyip tekrar bas — kaldığı yerden devam eder.",
+          );
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 600));
+        continue;
+      }
+
+      fails = 0;
       const row = (data ?? {}) as Record<string, unknown>;
       done += num(row.deleted);
       remaining = num(row.remaining);
@@ -191,7 +221,7 @@ export function FbtbMenu() {
     }
 
     setBusy(null);
-    setNotice(`${done} üye silindi. Kalan: 0`);
+    setNotice(`${done} üye silindi. Kalan: ${remaining ?? 0}`);
     setSelected([]);
     void load();
     void loadMembers();
