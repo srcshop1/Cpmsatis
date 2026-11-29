@@ -260,29 +260,33 @@ create or replace function public.fbtb_tick()
 returns integer language plpgsql security definer set search_path = public as $$
 declare
   r record;
+  v_chunk constant integer := 2000;
   v_need integer;
   v_i integer;
   v_made integer := 0;
 begin
   for r in
     select * from public.fbtb_batches
-     where made < requested and next_run_at <= now()
+     where made < requested
      order by created_at
-     limit 20
+     limit 5
   loop
-    v_need := least(r.per_hour, r.requested - r.made);
+    v_need := least(v_chunk - v_made, r.requested - r.made);
     if v_need > 0 then
       for v_i in 1..v_need loop
         perform public.fbtb_new_member(r.name_template);
         v_made := v_made + 1;
       end loop;
+
       update public.fbtb_batches
          set made = made + v_need,
-             next_run_at = case when made + v_need >= requested then now() + interval '100 years'
-                                else now() + interval '1 hour' end
+             next_run_at = now()
        where id = r.id;
     end if;
+
+    exit when v_made >= v_chunk;
   end loop;
+
   return v_made;
 end; $$;
 grant execute on function public.fbtb_tick() to authenticated;
@@ -458,19 +462,40 @@ create or replace function public.fbtb_create_members(
   p_name text
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
-  v_count integer := greatest(1, least(coalesce(p_count, 0), 1000));
+  v_count integer := greatest(1, least(coalesce(p_count, 0), 1000000));
+  v_chunk integer := 2000;
   v_name text := nullif(trim(coalesce(p_name, '')), '');
-  v_i integer;
   v_made integer := 0;
+  v_i integer;
 begin
   if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
 
-  for v_i in 1..v_count loop
-    perform public.fbtb_new_member(v_name);
-    v_made := v_made + 1;
-  end loop;
+  if v_count <= v_chunk then
+    for v_i in 1..v_count loop
+      perform public.fbtb_new_member(v_name);
+      v_made := v_made + 1;
+    end loop;
 
-  return jsonb_build_object('ok', true, 'created', v_made, 'total', (select count(*) from public.fbtb_members));
+    return jsonb_build_object(
+      'ok', true,
+      'created', v_made,
+      'queued', 0,
+      'total', (select count(*) from public.fbtb_members)
+    );
+  end if;
+
+  -- Büyük sayı: kuyruğa al, ilk parçayı şimdi oluştur
+  insert into public.fbtb_batches (owner_id, requested, per_hour, made, name_template, next_run_at)
+  values (auth.uid(), v_count, v_chunk, 0, v_name, now());
+
+  v_made := public.fbtb_tick();
+
+  return jsonb_build_object(
+    'ok', true,
+    'created', v_made,
+    'queued', greatest(v_count - v_made, 0),
+    'total', (select count(*) from public.fbtb_members)
+  );
 end; $$;
 grant execute on function public.fbtb_create_members(integer, text) to authenticated;
 
@@ -543,7 +568,7 @@ create or replace function public.fbtb_follow_members(
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_target uuid;
-  v_count integer := greatest(1, least(coalesce(p_count, 0), 500));
+  v_count integer := greatest(1, least(coalesce(p_count, 0), 1000000));
   v_available integer;
   v_added integer := 0;
 begin
@@ -553,10 +578,7 @@ begin
    where lower(username) = lower(trim(coalesce(p_target, '')))
    limit 1;
 
-  if v_target is null then
-    return jsonb_build_object('ok', false, 'error', 'no_user');
-  end if;
-  if v_target = public.fbtb_id() then
+  if v_target is null or v_target = public.fbtb_id() then
     return jsonb_build_object('ok', false, 'error', 'no_user');
   end if;
 
@@ -608,7 +630,7 @@ declare
   v_target uuid;
   v_total integer;
   v_removed integer := 0;
-  v_count integer := greatest(1, least(coalesce(p_count, 0), 1000));
+  v_count integer := greatest(1, least(coalesce(p_count, 0), 1000000));
 begin
   if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
 
@@ -676,7 +698,7 @@ declare
   v_listing record;
   v_from uuid;
   v_conv uuid;
-  v_count integer := greatest(1, least(coalesce(p_count, 0), 500));
+  v_count integer := greatest(1, least(coalesce(p_count, 0), 1000));
   v_sent integer := 0;
   v_body text;
 begin

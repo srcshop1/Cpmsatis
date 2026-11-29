@@ -34,6 +34,7 @@ export function FbtbMenu() {
   const [listingQuery, setListingQuery] = useState("");
   const [listingHits, setListingHits] = useState<ListingHit[]>([]);
   const saveTimer = useRef<number | null>(null);
+  const tickBusy = useRef(false);
 
   const load = useCallback(async () => {
     if (!supabase) return;
@@ -90,6 +91,22 @@ export function FbtbMenu() {
     setState((prev) => (prev ? { ...prev, is_open: true } : prev));
   }
 
+  useEffect(() => {
+    if (!supabase) return;
+    if (!state || state.pending <= 0) return;
+    const timer = window.setInterval(() => {
+      if (tickBusy.current) return;
+      tickBusy.current = true;
+      void (async () => {
+        await supabase.rpc("fbtb_tick");
+        tickBusy.current = false;
+        void load();
+        void loadMembers();
+      })();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [supabase, state, load, loadMembers]);
+
   async function createMembers() {
     if (!supabase) return;
     setNotice(null);
@@ -104,7 +121,12 @@ export function FbtbMenu() {
     setBusy(null);
     if (rpcError) return setError(rpcError.message);
     const row = (data ?? {}) as Record<string, unknown>;
-    setNotice(`${num(row.created)} üye oluşturuldu.`);
+    const queued = num(row.queued);
+    setNotice(
+      queued > 0
+        ? `${num(row.created)} üye oluşturuldu. Kalan ${queued} üye arka planda oluşturuluyor (menü açıkken otomatik devam eder).`
+        : `${num(row.created)} üye oluşturuldu.`,
+    );
     setSelected([]);
     void load();
     void loadMembers();
@@ -295,7 +317,7 @@ export function FbtbMenu() {
             <p className="text-[0.74rem] font-bold text-text">Toplu üye oluştur</p>
             <p className="mt-0.5 text-[0.62rem] leading-relaxed text-muted-2">
               İsim boş bırakılırsa rastgele isim verilir. İsim yazarsan numaralı olur: Kemal1,
-              Kemal2, Kemal3…
+              Kemal2, Kemal3… En fazla 1.000.000 üye.
             </p>
             <label className="mt-2 block text-[0.62rem] text-muted">
               Kaç üye?
@@ -330,6 +352,9 @@ export function FbtbMenu() {
           {/* 2) Takip ettir */}
           <section className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
             <p className="text-[0.74rem] font-bold text-text">Üyelere takip ettir</p>
+            <p className="mt-0.5 text-[0.62rem] leading-relaxed text-muted-2">
+              Yazdığın sayı kadar üye takip eder; elindeki üye yetersizse kaç üye olduğu söylenir.
+            </p>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <label className="text-[0.62rem] text-muted">
                 Kullanıcı adı
