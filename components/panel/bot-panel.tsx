@@ -259,8 +259,15 @@ async function uploadBotImage(
     onError("Görsel 8 MB'tan büyük olamaz.");
     return null;
   }
+  const { data: authData } = await client.auth.getUser();
+  const uid = authData.user?.id;
+  if (!uid) {
+    onError("Görsel yüklemek için giriş yapmalısın.");
+    return null;
+  }
   const extension = (file.name.split(".").pop() || "jpg").toLowerCase();
-  const path = `bot/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+  // Storage politikası ilk klasörün kullanıcı kimliği olmasını şart koşuyor.
+  const path = `${uid}/bot/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
   const { error } = await client.storage
     .from("listing-images")
     .upload(path, file, { contentType: file.type || "image/jpeg", upsert: false });
@@ -824,9 +831,48 @@ function SurveyPanel({
   }
 
   async function finalize(id: string) {
-    const count = await call<number>("bot_survey_finalize", { p_survey: id });
-    if (count === null) return;
-    setNotice(count > 0 ? `${count} kişiye sonuç mesajı gönderildi.` : "Süre dolmadı ya da sonuç zaten gönderildi.");
+    setNotice(null);
+    setError(null);
+
+    type FinalizeResult = {
+      ok: boolean;
+      error?: string;
+      sent?: number;
+      total?: number;
+      forced?: boolean;
+      ends_at?: string;
+    };
+
+    let data = await call<FinalizeResult>("bot_survey_finalize", { p_survey: id });
+    if (!data) return;
+
+    if (data.error === "still_open") {
+      const confirmed = window.confirm(
+        "Anket hâlâ açık. Süre şimdi bitirilip sonuçlar gönderilsin mi?",
+      );
+      if (!confirmed) return;
+      data = await call<FinalizeResult>("bot_survey_finalize", { p_survey: id, p_force: true });
+      if (!data) return;
+    }
+
+    if (data.error === "already_sent") {
+      setNotice("Bu anketin sonuçları daha önce gönderildi.");
+      void load();
+      return;
+    }
+    if (data.error === "not_found") {
+      setError("Anket bulunamadı (silinmiş olabilir).");
+      void load();
+      return;
+    }
+    if (!data.ok) {
+      setError("Sonuçlar gönderilemedi. Tekrar dene.");
+      return;
+    }
+
+    setNotice(
+      `${data.sent ?? 0} kişiye sonuç mesajı gönderildi.${data.forced ? " (anket şimdi kapatıldı)" : ""}`,
+    );
     void load();
   }
 
