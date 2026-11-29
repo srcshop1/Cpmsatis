@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FramedAvatar } from "@/components/user-badge";
+import { ChevronDownIcon } from "@/components/icons";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   isFollowing,
@@ -122,6 +123,13 @@ export function FollowCard({ userId }: { userId: string }) {
           }`}
         >
           <span className="font-bold text-text">{counts.followers}</span> takipçi
+          <ChevronDownIcon
+            width={12}
+            height={12}
+            className={`ml-1 inline-block transition-transform ${
+              kind === "followers" ? "rotate-180" : ""
+            }`}
+          />
         </button>
         <button
           type="button"
@@ -133,10 +141,21 @@ export function FollowCard({ userId }: { userId: string }) {
           }`}
         >
           <span className="font-bold text-text">{counts.following}</span> takip
+          <ChevronDownIcon
+            width={12}
+            height={12}
+            className={`ml-1 inline-block transition-transform ${
+              kind === "following" ? "rotate-180" : ""
+            }`}
+          />
         </button>
       </div>
 
-      <div className="mt-2 max-h-56 space-y-1 overflow-y-auto pr-0.5">
+      <p className="mt-2 px-1 text-[0.6rem] font-bold uppercase tracking-[0.08em] text-muted-2">
+        {kind === "followers" ? "Takipçiler" : "Takip edilenler"}
+      </p>
+
+      <div className="mt-1 max-h-56 space-y-1 overflow-y-auto pr-0.5">
         {loading ? (
           <p className="px-1 py-3 text-[0.66rem] text-muted-2">Yükleniyor…</p>
         ) : rows.length === 0 ? (
