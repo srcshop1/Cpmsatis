@@ -19,6 +19,8 @@ import {
 } from "@/components/icons";
 import { listingCategories } from "@/lib/catalog";
 
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
+
 export default function HomePage() {
   return (
     <div className="relative min-h-screen overflow-hidden bg-aurora pb-28">
@@ -51,7 +53,7 @@ export default function HomePage() {
                 </p>
 
                 <form
-                  action="/ilanlar"
+                  action={`${BASE}/ilanlar`}
                   className="mt-7 flex items-center gap-2 rounded-2xl border border-line bg-surface/90 p-1.5 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.9)] backdrop-blur"
                 >
                   <span className="pl-2.5 text-muted-2">

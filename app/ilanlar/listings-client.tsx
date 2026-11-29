@@ -1,5 +1,7 @@
 "use client";
 
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
+
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -191,7 +193,7 @@ export function ListingsClient() {
       {/* Arama + filtre */}
       <div className="mt-4 flex items-center gap-2">
         <form
-          action="/ilanlar"
+          action={`${BASE}/ilanlar`}
           onSubmit={(event) => {
             event.preventDefault();
             router.push(buildQuery(filters, search));
