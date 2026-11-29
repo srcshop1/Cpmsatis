@@ -16,7 +16,6 @@ export function isFbtbTag(tag: string | null | undefined) {
 
 export type FbtbDraft = {
   count: string;
-  perHour: string;
   name: string;
   followTarget: string;
   followCount: string;
@@ -28,7 +27,6 @@ export type FbtbDraft = {
 
 export const EMPTY_DRAFT: FbtbDraft = {
   count: "10",
-  perHour: "10",
   name: "",
   followTarget: "",
   followCount: "10",
@@ -46,7 +44,6 @@ export function mergeDraft(raw: unknown): FbtbDraft {
   };
   return {
     count: pick("count"),
-    perHour: pick("perHour"),
     name: pick("name"),
     followTarget: pick("followTarget"),
     followCount: pick("followCount"),
