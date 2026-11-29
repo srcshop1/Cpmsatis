@@ -189,54 +189,59 @@ export function ChatClient() {
         setConversation(row);
 
         const otherId = row.user_a === user.id ? row.user_b : row.user_a;
-        const profiles = await loadProfileMini(supabase, [otherId]);
+
+        // Tüm veriler tek turda paralel çekilir (sıralı bekleme yok).
+        const [profiles, tagResult, listingResult, stateResult, rows] = await Promise.all([
+          loadProfileMini(supabase, [otherId]),
+          supabase.from("user_tags").select("tag").eq("user_id", otherId),
+          row.listing_id
+            ? supabase
+                .from("listings")
+                .select("id, title, price, images")
+                .eq("id", row.listing_id)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          supabase
+            .from("conversation_state")
+            .select("cleared_at, blocked")
+            .eq("conversation_id", row.id)
+            .eq("user_id", user.id)
+            .maybeSingle(),
+          loadMessages(supabase, row.id, null),
+        ]);
+
+        if (cancelled) return;
+
         const found = profiles.get(otherId) ?? null;
-        if (!cancelled) {
-          setOther(found);
-          if (found?.is_bot) setReplyTo(null);
-        }
+        setOther(found);
+        if (found?.is_bot) setReplyTo(null);
+        setOtherTags(((tagResult.data ?? []) as { tag: string }[]).map((item) => item.tag));
+        if (listingResult.data) setListing(listingResult.data as typeof listing);
 
-        const { data: tagRows } = await supabase
-          .from("user_tags")
-          .select("tag")
-          .eq("user_id", otherId);
-        if (!cancelled) {
-          setOtherTags(((tagRows ?? []) as { tag: string }[]).map((row) => row.tag));
-        }
+        const state = stateResult.data as { cleared_at: string | null; blocked: boolean } | null;
+        const cleared = state?.cleared_at ?? null;
+        setClearedAt(cleared);
+        setBlocked(Boolean(state?.blocked));
 
-        if (row.listing_id) {
-          const { data: listingRow } = await supabase
-            .from("listings")
-            .select("id, title, price, images")
-            .eq("id", row.listing_id)
-            .maybeSingle();
-          if (!cancelled) setListing(listingRow as typeof listing);
-        }
+        // Mesajlar geldiği anda ekran açılır.
+        const visibleRows = cleared
+          ? rows.filter((item) => new Date(item.created_at) > new Date(cleared))
+          : rows;
+        setMessages(visibleRows);
+        setLoading(false);
 
-        const { data: state } = await supabase
-          .from("conversation_state")
-          .select("cleared_at, blocked")
-          .eq("conversation_id", row.id)
-          .eq("user_id", user.id)
-          .maybeSingle();
-
-        const cleared = (state as { cleared_at: string | null } | null)?.cleared_at ?? null;
-        if (!cancelled) {
-          setClearedAt(cleared);
+        // Okundu + engel kontrolleri arka planda
+        void markMessagesRead(supabase, row.id, user.id);
+        void (async () => {
           const blockedBetween = await isBlockedEitherWay(supabase, user.id, otherId);
-          setBlocked(
-            blockedBetween ||
-              Boolean((state as { blocked: boolean } | null)?.blocked) ||
-              (await isConversationBlocked(supabase, row.id)),
-          );
-        }
-
-        await markMessagesRead(supabase, row.id, user.id);
-        const rows = await loadMessages(supabase, row.id, cleared);
-        if (!cancelled) {
-          setMessages(rows);
-          setLoading(false);
-        }
+          if (cancelled) return;
+          if (blockedBetween) {
+            setBlocked(true);
+            return;
+          }
+          const convBlocked = await isConversationBlocked(supabase, row.id);
+          if (!cancelled && convBlocked) setBlocked(true);
+        })();
       } catch {
         if (!cancelled) {
           setError("Sohbet yüklenemedi. Sayfayı yenileyip tekrar dene.");

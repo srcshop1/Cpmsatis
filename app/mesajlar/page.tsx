@@ -37,48 +37,56 @@ export default function MessagesPage() {
     let cancelled = false;
 
     const load = async () => {
-      await supabase.rpc("bot_ensure_conversation");
-      const pinResult = await supabase.rpc("bot_pin_get");
+      // Sohbeti hazırlama isteği arka planda; listeyi bekletmez.
+      void supabase.rpc("bot_ensure_conversation");
+
+      const [rows, pinResult, unreadResult] = await Promise.all([
+        loadConversations(supabase, user.id),
+        supabase.rpc("bot_pin_get"),
+        loadUnreadMessages(supabase, user.id),
+      ]);
+      if (cancelled || !rows) return;
+
       const pinned = pinResult.data === true;
-      if (!cancelled) setBotPinned(pinned);
-      const rows = await loadConversations(supabase, user.id);
-      if (cancelled) return;
+      setBotPinned(pinned);
+      setUnread(unreadResult.byConversation);
 
       const ids = rows.map((row) => row.id);
-      const previews = new Map<string, { body: string; created_at: string }>();
-      if (ids.length > 0) {
-        const { data } = await supabase
-          .from("messages")
-          .select("conversation_id, body, created_at")
-          .in("conversation_id", ids)
-          .order("created_at", { ascending: false })
-          .limit(200);
-        for (const message of (data ?? []) as {
-          conversation_id: string;
-          body: string;
-          created_at: string;
-        }[]) {
-          if (!previews.has(message.conversation_id)) previews.set(message.conversation_id, message);
-        }
-      }
-
-      // Sohbet listesinde rozetler (VIP / Premium / Güvenilir / Hızlı Teslimat / Destekçi)
       const peerIds = Array.from(
         new Set(rows.map((row) => (row.user_a === user.id ? row.user_b : row.user_a))),
       );
-      if (peerIds.length > 0) {
-        const { data: tagRows } = await supabase
-          .from("user_tags")
-          .select("user_id, tag")
-          .in("user_id", peerIds);
-        const byUser: Record<string, string[]> = {};
-        for (const row of (tagRows ?? []) as { user_id: string; tag: string }[]) {
-          (byUser[row.user_id] ??= []).push(row.tag);
-        }
-        if (!cancelled) setPeerTags(byUser);
-      }
+
+      const [previewResult, tagResult] = await Promise.all([
+        ids.length > 0
+          ? supabase
+              .from("messages")
+              .select("conversation_id, body, created_at")
+              .in("conversation_id", ids)
+              .order("created_at", { ascending: false })
+              .limit(200)
+          : Promise.resolve({ data: [] as unknown[] }),
+        peerIds.length > 0
+          ? supabase.from("user_tags").select("user_id, tag").in("user_id", peerIds)
+          : Promise.resolve({ data: [] as unknown[] }),
+      ]);
 
       if (cancelled) return;
+
+      const previews = new Map<string, { body: string; created_at: string }>();
+      for (const message of (previewResult.data ?? []) as {
+        conversation_id: string;
+        body: string;
+        created_at: string;
+      }[]) {
+        if (!previews.has(message.conversation_id)) previews.set(message.conversation_id, message);
+      }
+
+      const byUser: Record<string, string[]> = {};
+      for (const row of (tagResult.data ?? []) as { user_id: string; tag: string }[]) {
+        (byUser[row.user_id] ??= []).push(row.tag);
+      }
+      setPeerTags(byUser);
+
       const ordered = pinned
         ? [...rows].sort((a, b) => {
             const aBot = a.user_a === BOT_ID || a.user_b === BOT_ID;
@@ -87,6 +95,7 @@ export default function MessagesPage() {
             return aBot ? -1 : 1;
           })
         : rows;
+
       setConversations(
         ordered
           .filter((row) => {
@@ -100,10 +109,6 @@ export default function MessagesPage() {
             last_message: (previews.get(row.id) as never) ?? null,
           })),
       );
-      const unreadResult = await loadUnreadMessages(supabase, user.id);
-      if (cancelled) return;
-      setUnread(unreadResult.byConversation);
-
       setLoading(false);
     };
 
