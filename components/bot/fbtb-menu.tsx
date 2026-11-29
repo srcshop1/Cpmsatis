@@ -189,21 +189,39 @@ export function FbtbMenu() {
     const count = toNumber(draft.count, 0);
     if (count < 1) return setError("Kaç üye oluşturulacağını yaz.");
     setBusy("create");
-    const { data, error: rpcError } = await supabase.rpc("fbtb_create_members", {
-      p_count: count,
-      p_name: draft.name.trim(),
-      p_visible: draft.visible === "1",
-    });
+
+    // Ağ hatasında sessizce tekrar dene (mobil bağlantı uzun istekte düşebiliyor)
+    let result: { data: unknown; error: { message: string } | null } | null = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await ensureSession();
+      result = await supabase.rpc("fbtb_create_members", {
+        p_count: count,
+        p_name: draft.name.trim(),
+        p_visible: draft.visible === "1",
+      });
+      if (!result.error) break;
+      if (!/failed to fetch|network|load failed|statement timeout/i.test(result.error.message)) break;
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 1200));
+    }
+
     setBusy(null);
+
+    const rpcError = result?.error ?? null;
     if (rpcError) {
+      if (/failed to fetch|network|load failed/i.test(rpcError.message)) {
+        return setError(
+          "Bağlantı koptu. Birkaç kez denendi; sayfayı yenileyip tekrar dene. Üretim sunucuda kaldığı yerden devam eder.",
+        );
+      }
       if (/statement timeout/i.test(rpcError.message)) {
         return setError(
-          "Üretim çok uzun sürdü ve kesildi. Daha küçük sayıyla tekrar dene; kalanlar arka planda devam eder.",
+          "Üretim çok uzun sürdü ve kesildi. Kalanlar arka planda devam eder; menüyü açık tut.",
         );
       }
       return setError(rpcError.message);
     }
-    const row = (data ?? {}) as Record<string, unknown>;
+
+    const row = ((result?.data ?? {}) as Record<string, unknown>) ?? {};
     const queued = num(row.queued);
     setNotice(
       queued > 0
