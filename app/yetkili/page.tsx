@@ -26,6 +26,7 @@ import { currentWeekStart } from "@/lib/showcase";
 import { AdminReviewList } from "@/components/admin/review-admin";
 import { ProfileEditor } from "@/components/admin/profile-editor";
 import { BotPanel } from "@/components/panel/bot-panel";
+import { FbtbPanel } from "@/components/panel/fbtb-panel";
 import { frames as frameList } from "@/lib/frames";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { myStaffRole } from "@/lib/social";
@@ -50,6 +51,7 @@ type Tab =
   | "announce"
   | "stats"
   | "showcase"
+  | "fbtb"
   | "bot";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -129,6 +131,12 @@ const TAB_GROUPS: TabGroup[] = [
     label: "Bot Yönetimi",
     ownerOnly: true,
     tabs: [{ key: "bot", label: "Lumi Bot" }],
+  },
+  {
+    key: "fbtb",
+    label: "FBTB Bot Yönetimi",
+    ownerOnly: true,
+    tabs: [{ key: "fbtb", label: "FBTB Botu" }],
   },
   {
     key: "owner",
@@ -2560,6 +2568,8 @@ export default function AdminPage() {
         )}
 
         {tab === "bot" && role === "owner" && <BotPanel />}
+
+        {tab === "fbtb" && role === "owner" && <FbtbPanel />}
 
         {tab === "notify" && (
           <div className="card p-4">

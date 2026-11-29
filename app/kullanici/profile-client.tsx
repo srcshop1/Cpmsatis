@@ -17,12 +17,20 @@ import {
 } from "@/components/icons";
 import { ListingCard } from "@/components/listing-card";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FramedAvatar, ProfileTagList } from "@/components/user-badge";
+import { CompactTagList, FramedAvatar, ProfileTagList } from "@/components/user-badge";
 import { RichContent } from "@/components/rich-text/rich-editor";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { loadResponseMinutes, responseLabel, type Listing } from "@/lib/listings";
 import { averageReviews, loadReviews, type Review, type ReviewAverages } from "@/lib/sales";
 import { deleteReviewAsStaff } from "@/lib/admin";
+import {
+  isFollowing,
+  loadFollowCounts,
+  loadFollowList,
+  toggleFollow,
+  type FollowCounts,
+  type FollowRow,
+} from "@/lib/follows";
 import {
   REPORT_REASONS,
   createReport,
@@ -78,6 +86,11 @@ export function UserProfileClient() {
   const [notice, setNotice] = useState<string | null>(null);
   const [staffRole, setStaffRole] = useState<string | null>(null);
   const [removeReview, setRemoveReview] = useState<Review | null>(null);
+  const [followCounts, setFollowCounts] = useState<FollowCounts>({ followers: 0, following: 0 });
+  const [following, setFollowing] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followList, setFollowList] = useState<"followers" | "following" | null>(null);
+  const [followRows, setFollowRows] = useState<FollowRow[]>([]);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
@@ -119,6 +132,16 @@ export function UserProfileClient() {
       if (cancelled) return;
       const row = (data ?? null) as PublicProfile | null;
       setProfile(row);
+      if (row) {
+        void loadFollowCounts(supabase, row.id).then((counts) => {
+          if (!cancelled) setFollowCounts(counts);
+        });
+        if (user?.id && user.id !== row.id) {
+          void isFollowing(supabase, user.id, row.id).then((value) => {
+            if (!cancelled) setFollowing(value);
+          });
+        }
+      }
 
       if (!row) {
         setLoading(false);
@@ -176,6 +199,30 @@ export function UserProfileClient() {
       cancelled = true;
     };
   }, [supabase, userId, user?.id]);
+
+  async function handleFollow() {
+    if (!supabase || !user || !profile || followBusy) return;
+    setFollowBusy(true);
+    const result = await toggleFollow(supabase, profile.id);
+    setFollowBusy(false);
+    if (!result.ok) {
+      setNotice(result.error ?? "Takip işlemi tamamlanamadı.");
+      return;
+    }
+    setFollowing(Boolean(result.following));
+    if (result.counts) setFollowCounts(result.counts);
+    setNotice(result.following ? "Takip edildi." : "Takipten çıkıldı.");
+  }
+
+  async function openFollowList(kind: "followers" | "following") {
+    if (!supabase || !profile) return;
+    if (followList === kind) {
+      setFollowList(null);
+      return;
+    }
+    setFollowList(kind);
+    setFollowRows(await loadFollowList(supabase, profile.id, kind));
+  }
 
   async function toggleBlock() {
     if (!supabase || !user || !profile || blockBusy) return;
@@ -376,6 +423,79 @@ export function UserProfileClient() {
               {profile.bio}
             </p>
           ))}
+
+        {!profile.is_bot && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void openFollowList("followers")}
+              className={`rounded-xl border px-2.5 py-1.5 text-[0.68rem] font-semibold ${
+                followList === "followers"
+                  ? "border-accent/60 bg-accent/10 text-text"
+                  : "border-line-soft bg-white/3 text-muted"
+              }`}
+            >
+              <span className="font-bold text-text">{followCounts.followers}</span> takipçi
+            </button>
+            <button
+              type="button"
+              onClick={() => void openFollowList("following")}
+              className={`rounded-xl border px-2.5 py-1.5 text-[0.68rem] font-semibold ${
+                followList === "following"
+                  ? "border-accent/60 bg-accent/10 text-text"
+                  : "border-line-soft bg-white/3 text-muted"
+              }`}
+            >
+              <span className="font-bold text-text">{followCounts.following}</span> takip
+            </button>
+            {user?.id && user.id !== profile.id && (
+              <button
+                type="button"
+                onClick={() => void handleFollow()}
+                disabled={followBusy}
+                className={`h-8 rounded-xl px-3 text-[0.7rem] font-bold transition disabled:opacity-60 ${
+                  following
+                    ? "border border-line bg-white/4 text-muted"
+                    : "bg-gradient-to-r from-[#ff9f1c] to-[#ff6a00] text-[#1a0d00]"
+                }`}
+              >
+                {followBusy ? "…" : following ? "Takipten çık" : "Takip et"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {!profile.is_bot && followList && (
+          <div className="mt-2 rounded-xl border border-line-soft bg-white/3 p-2">
+            <p className="px-1 text-[0.62rem] font-semibold text-muted">
+              {followList === "followers" ? "Takipçiler" : "Takip ettikleri"}
+            </p>
+            {followRows.length === 0 ? (
+              <p className="px-1 py-2 text-[0.66rem] text-muted-2">Henüz kimse yok.</p>
+            ) : (
+              <div className="mt-1 max-h-52 space-y-1 overflow-y-auto">
+                {followRows.map((row) => (
+                  <Link
+                    key={row.id}
+                    href={`/kullanici/?id=${row.id}`}
+                    className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-white/5"
+                  >
+                    <FramedAvatar
+                      src={row.avatar_url}
+                      username={row.username}
+                      size={26}
+                      rounded="rounded-full"
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[0.7rem] font-semibold">
+                      @{row.username}
+                    </span>
+                    <CompactTagList staffTag={row.staff_tag} tags={[]} small />
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {!profile.is_bot && (
         <div className="mt-3 grid grid-cols-2 gap-2">

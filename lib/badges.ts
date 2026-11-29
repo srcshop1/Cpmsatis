@@ -22,6 +22,7 @@ export function badgeLabel(key: string) {
 export const TAG_ORDER: Record<string, number> = {
   owner: 80,
   moderator: 70,
+  fbtb: 66,
   bot: 65,
   vip: 60,
   premium: 50,

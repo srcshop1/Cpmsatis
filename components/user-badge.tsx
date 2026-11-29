@@ -96,6 +96,13 @@ export const TAG_STYLES: Record<
     glow: "shadow-[0_0_16px_-4px_rgba(18,184,134,0.7)]",
     rank: 50,
   },
+  fbtb: {
+    label: "FBTB",
+    className:
+      "border-[#c084fc]/60 bg-gradient-to-r from-[#1a1030] via-[#3b1178] to-[#7c3aed] text-[#f2e8ff]",
+    glow: "shadow-[0_0_18px_-4px_rgba(168,85,247,0.9)]",
+    rank: 66,
+  },
   bot: {
     label: "BOT",
     className:
@@ -254,6 +261,15 @@ const STAFF_STYLES: Record<
     inner:
       "bg-gradient-to-r from-[#0a1730] via-[#111c3d] to-[#0b1030] text-[#cfe6ff] shadow-[inset_0_1px_0_rgba(200,230,255,0.3)]",
     icon: "shield",
+  },
+  fbtb: {
+    label: "FBTB",
+    title: "FakeMemberTransferBot",
+    ring: "bg-gradient-to-r from-[#f0d9ff] via-[#a855f7] to-[#2e1065]",
+    glow: "shadow-[0_0_18px_-3px_rgba(168,85,247,0.95)]",
+    inner:
+      "bg-gradient-to-r from-[#1a0b2e] via-[#2a1046] to-[#12071f] text-[#f0d9ff] shadow-[inset_0_1px_0_rgba(235,215,255,0.3)]",
+    icon: "spark",
   },
   bot: {
     label: "Bot",
