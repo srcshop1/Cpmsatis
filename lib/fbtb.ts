@@ -23,6 +23,9 @@ export type FbtbDraft = {
   dmListing: string;
   dmListingLabel: string;
   dmCount: string;
+  unfollowTarget: string;
+  unfollowCount: string;
+  unfollowAll: string;
 };
 
 export const EMPTY_DRAFT: FbtbDraft = {
@@ -34,6 +37,9 @@ export const EMPTY_DRAFT: FbtbDraft = {
   dmListing: "",
   dmListingLabel: "",
   dmCount: "10",
+  unfollowTarget: "",
+  unfollowCount: "10",
+  unfollowAll: "",
 };
 
 export function mergeDraft(raw: unknown): FbtbDraft {
@@ -51,6 +57,9 @@ export function mergeDraft(raw: unknown): FbtbDraft {
     dmListing: pick("dmListing"),
     dmListingLabel: pick("dmListingLabel"),
     dmCount: pick("dmCount"),
+    unfollowTarget: pick("unfollowTarget"),
+    unfollowCount: pick("unfollowCount"),
+    unfollowAll: pick("unfollowAll"),
   };
 }
 
