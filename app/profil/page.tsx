@@ -19,6 +19,7 @@ import {
   UserIcon,
 } from "@/components/icons";
 import { Spinner } from "@/components/ui/spinner";
+import { FollowCard } from "@/components/follow-card";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { blobToDataUrl, prepareAvatar, storageErrorMessage } from "@/lib/image";
 import { MAX_USERNAME_LENGTH, validateUsername } from "@/lib/validation";
@@ -417,6 +418,10 @@ export default function ProfilePage() {
       >
         <UserIcon width={16} height={16} /> Profiliniz
       </Link>
+
+      <div className="mt-3">
+        <FollowCard userId={user.id} />
+      </div>
 
       {/* Kimlik kartı */}
       <div className="mt-4 card relative overflow-hidden p-5">
