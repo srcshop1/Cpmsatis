@@ -117,6 +117,7 @@ export function FbtbMenu() {
     const { data, error: rpcError } = await supabase.rpc("fbtb_create_members", {
       p_count: count,
       p_name: draft.name.trim(),
+      p_visible: draft.visible === "1",
     });
     setBusy(null);
     if (rpcError) return setError(rpcError.message);
@@ -338,6 +339,15 @@ export function FbtbMenu() {
                 maxLength={16}
                 placeholder="Kemal"
               />
+            </label>
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-[0.66rem] text-muted">
+              <input
+                type="checkbox"
+                className="h-3.5 w-3.5 accent-[#a855f7]"
+                checked={draft.visible === "1"}
+                onChange={(event) => update({ visible: event.target.checked ? "1" : "" })}
+              />
+              Panel üye listesinde görünsün
             </label>
             <button
               type="button"

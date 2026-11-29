@@ -5,12 +5,83 @@
 --  Supabase > SQL Editor'e yapıştırıp BİR KEZ çalıştır (tekrar çalıştırılabilir).
 -- =====================================================================
 
+-- =====================================================================
+--  FBTB: panel listesinde görünürlük
+-- =====================================================================
+alter table public.profiles add column if not exists hidden_from_panel boolean not null default false;
+alter table public.fbtb_batches add column if not exists visible_in_panel boolean not null default false;
+
+create or replace function public.fbtb_new_member(
+  p_base text default null,
+  p_visible boolean default false
+) returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_names text[] := array[
+    'Ahmet','Mehmet','Mustafa','Ali','Hüseyin','Emre','Burak','Kerem','Yusuf','Mert',
+    'Deniz','Kaan','Onur','Serkan','Berk','Ege','Barış','Tolga','Cem','Oğuz',
+    'Ayşe','Fatma','Zeynep','Elif','Merve','Selin','Büşra','Ece','Derya','Gizem',
+    'Sude','İrem','Ceren','Melis','Esra','Buse','Nazlı','Damla','Pınar','Şeyma'
+  ];
+  v_base text;
+  v_name text;
+  v_n integer := 1;
+  v_uid uuid := gen_random_uuid();
+begin
+  v_base := nullif(trim(coalesce(p_base, '')), '');
+  if v_base is null then
+    v_base := v_names[1 + floor(random() * array_length(v_names, 1))::int];
+  end if;
+
+  v_base := regexp_replace(v_base, '\s+', '', 'g');
+  v_base := regexp_replace(v_base, '[^0-9A-Za-zÇĞİÖŞÜçğıöşü]', '', 'g');
+  if v_base = '' then v_base := 'Uye'; end if;
+  v_base := left(v_base, 16);
+
+  loop
+    v_name := v_base || v_n::text;
+    exit when not exists (select 1 from public.profiles p where lower(p.username) = lower(v_name));
+    v_n := v_n + 1;
+    if v_n > 5000 then raise exception 'Uygun isim bulunamadı'; end if;
+  end loop;
+
+  insert into auth.users (
+    id, instance_id, aud, role, email, encrypted_password,
+    email_confirmed_at, created_at, updated_at,
+    raw_app_meta_data, raw_user_meta_data
+  ) values (
+    v_uid,
+    '00000000-0000-0000-0000-000000000000',
+    'authenticated', 'authenticated',
+    'fbtb.' || v_uid::text || '@cpmsatis.local',
+    'fbtb-no-login-' || v_uid::text,
+    now(), now(), now(),
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    jsonb_build_object('username', v_name, 'display_name', v_name)
+  );
+
+  insert into public.profiles (id, username, email, bio, is_bot, rating, review_count, sales_count, hidden_from_panel)
+  values (v_uid, v_name, null, null, false, 0, 0, 0, not coalesce(p_visible, false))
+  on conflict (id) do update set
+    username = excluded.username,
+    hidden_from_panel = excluded.hidden_from_panel;
+
+  insert into public.fbtb_members (id) values (v_uid) on conflict do nothing;
+
+  return v_uid;
+end; $$;
+revoke all on function public.fbtb_new_member(text, boolean) from public;
+revoke all on function public.fbtb_new_member(text, boolean) from authenticated;
+
+drop function if exists public.fbtb_new_member(text);
+
 -- ---------- 1) Toplu üye oluştur (max 1.000.000) ----------
+drop function if exists public.fbtb_create_members(integer, text, boolean);
 drop function if exists public.fbtb_create_members(integer, text);
 
 create or replace function public.fbtb_create_members(
   p_count integer,
-  p_name text
+  p_name text,
+  p_visible boolean default false
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_count integer := greatest(1, least(coalesce(p_count, 0), 1000000));
@@ -23,7 +94,7 @@ begin
 
   if v_count <= v_chunk then
     for v_i in 1..v_count loop
-      perform public.fbtb_new_member(v_name);
+      perform public.fbtb_new_member(v_name, coalesce(p_visible, false));
       v_made := v_made + 1;
     end loop;
 
@@ -36,8 +107,8 @@ begin
   end if;
 
   -- Büyük sayı: kuyruğa al, ilk parçayı şimdi oluştur
-  insert into public.fbtb_batches (owner_id, requested, per_hour, made, name_template, next_run_at)
-  values (auth.uid(), v_count, v_chunk, 0, v_name, now());
+  insert into public.fbtb_batches (owner_id, requested, per_hour, made, name_template, next_run_at, visible_in_panel)
+  values (auth.uid(), v_count, v_chunk, 0, v_name, now(), coalesce(p_visible, false));
 
   v_made := public.fbtb_tick();
 
@@ -48,7 +119,7 @@ begin
     'total', (select count(*) from public.fbtb_members)
   );
 end; $$;
-grant execute on function public.fbtb_create_members(integer, text) to authenticated;
+grant execute on function public.fbtb_create_members(integer, text, boolean) to authenticated;
 
 -- ---------- 2) Kuyruk tiki (her çağrıda 2.000 üye) ----------
 create or replace function public.fbtb_tick()
@@ -69,7 +140,7 @@ begin
     v_need := least(v_chunk - v_made, r.requested - r.made);
     if v_need > 0 then
       for v_i in 1..v_need loop
-        perform public.fbtb_new_member(r.name_template);
+        perform public.fbtb_new_member(r.name_template, coalesce(r.visible_in_panel, false));
         v_made := v_made + 1;
       end loop;
 

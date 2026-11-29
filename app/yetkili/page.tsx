@@ -216,6 +216,7 @@ type MemberRow = {
   ban_reason?: string | null;
   banned_by?: string | null;
   is_bot?: boolean | null;
+  hidden_from_panel?: boolean | null;
   created_at: string;
 };
 
@@ -325,10 +326,11 @@ export default function AdminPage() {
   async function fetchMemberRows(limit: number | "all"): Promise<MemberRow[]> {
     if (!supabase) return [];
 
-    const withoutBots = (rows: MemberRow[]) => rows.filter((row) => !row.is_bot);
+    const withoutBots = (rows: MemberRow[]) =>
+      rows.filter((row) => !row.is_bot && !row.hidden_from_panel);
 
     const fieldSets = [
-      "id, username, email, sales_count, verified_seller, staff_tag, banned, banned_until, ban_reason, banned_by, is_bot, created_at",
+      "id, username, email, sales_count, verified_seller, staff_tag, banned, banned_until, ban_reason, banned_by, is_bot, hidden_from_panel, created_at",
       "id, username, email, sales_count, verified_seller, staff_tag, banned, created_at",
       "id, username, email, sales_count, verified_seller, created_at",
     ];
