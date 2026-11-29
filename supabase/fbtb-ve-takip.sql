@@ -363,6 +363,12 @@ begin
     returning id into v_conv;
   end if;
 
+  if not exists (select 1 from public.messages m where m.conversation_id = v_conv) then
+    insert into public.messages (conversation_id, sender_id, body, kind)
+    values (v_conv, v_bot, 'FBTB hazır. Yönetim menüsü için /botmenu yaz.', 'text');
+    update public.conversations set last_message_at = now() where id = v_conv;
+  end if;
+
   return v_conv;
 end; $$;
 grant execute on function public.fbtb_open_chat() to authenticated;
@@ -692,6 +698,7 @@ create policy "Mesaj gönderme" on public.messages for insert to authenticated
 do $$
 begin
   perform public.fbtb_ensure_profile();
+  perform public.fbtb_seed_owner_chats();
 end $$;
 
 notify pgrst, 'reload schema';
