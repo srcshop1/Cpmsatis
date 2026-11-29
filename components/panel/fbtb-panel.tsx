@@ -228,7 +228,6 @@ export function FbtbPanel() {
         <div className="mt-2 grid grid-cols-2 gap-2">
           {[
             { label: "Sahte üye", value: status.members },
-            { label: "Sırada", value: status.pending },
             { label: "Takip", value: status.follows },
             { label: "Mesaj", value: status.messages },
           ].map((item) => (

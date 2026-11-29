@@ -28,6 +28,8 @@ export function FbtbMenu() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [members, setMembers] = useState<{ id: string; username: string }[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
   const [userHits, setUserHits] = useState<UserHit[]>([]);
   const [listingQuery, setListingQuery] = useState("");
   const [listingHits, setListingHits] = useState<ListingHit[]>([]);
@@ -51,9 +53,18 @@ export function FbtbMenu() {
     setDraft(mergeDraft(row.draft));
   }, [supabase]);
 
+  const loadMembers = useCallback(async () => {
+    if (!supabase) return;
+    const { data } = await supabase.rpc("fbtb_list_members", { p_limit: 300 });
+    const rows = ((data ?? []) as { id: string; username: string }[]) ?? [];
+    setMembers(rows.map((row) => ({ id: row.id, username: row.username })));
+    setSelected((prev) => prev.filter((id) => rows.some((row) => row.id === id)));
+  }, [supabase]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadMembers();
+  }, [load, loadMembers]);
 
   function update(patch: Partial<FbtbDraft>) {
     const next = { ...draft, ...patch };
@@ -84,25 +95,55 @@ export function FbtbMenu() {
     setNotice(null);
     setError(null);
     const count = toNumber(draft.count, 0);
-    const perHour = toNumber(draft.perHour, 0);
     if (count < 1) return setError("Kaç üye oluşturulacağını yaz.");
-    if (perHour < 1) return setError("Saatte kaç üye oluşturulacağını yaz.");
     setBusy("create");
     const { data, error: rpcError } = await supabase.rpc("fbtb_create_members", {
       p_count: count,
-      p_per_hour: perHour,
       p_name: draft.name.trim(),
     });
     setBusy(null);
     if (rpcError) return setError(rpcError.message);
     const row = (data ?? {}) as Record<string, unknown>;
-    setNotice(
-      `${num(row.created)} üye şimdi oluşturuldu.` +
-        (num(row.remaining) > 0
-          ? ` Kalan ${num(row.remaining)} üye saatte ${perHour} tane olacak şekilde üretilecek.`
-          : ""),
-    );
+    setNotice(`${num(row.created)} üye oluşturuldu.`);
+    setSelected([]);
     void load();
+    void loadMembers();
+  }
+
+  function toggleSelect(id: string) {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  async function deleteMembers(ids: string[]) {
+    if (!supabase || ids.length === 0) return;
+    setNotice(null);
+    setError(null);
+    setBusy("delete");
+    const { data, error: rpcError } = await supabase.rpc("fbtb_delete_members", { p_ids: ids });
+    setBusy(null);
+    if (rpcError) return setError(rpcError.message);
+    const row = (data ?? {}) as Record<string, unknown>;
+    if (row.error === "empty") return setError("Silinecek üye seçilmedi.");
+    setNotice(`${num(row.deleted)} üye silindi. Kalan: ${num(row.remaining)}`);
+    setSelected([]);
+    void load();
+    void loadMembers();
+  }
+
+  async function deleteAll() {
+    if (!supabase) return;
+    if (!window.confirm("Oluşturulan TÜM üyeler silinsin mi? Bu işlem geri alınamaz.")) return;
+    setNotice(null);
+    setError(null);
+    setBusy("deleteAll");
+    const { data, error: rpcError } = await supabase.rpc("fbtb_delete_all_members");
+    setBusy(null);
+    if (rpcError) return setError(rpcError.message);
+    const row = (data ?? {}) as Record<string, unknown>;
+    setNotice(`${num(row.deleted)} üye silindi.`);
+    setSelected([]);
+    void load();
+    void loadMembers();
   }
 
   async function doFollow() {
@@ -226,28 +267,16 @@ export function FbtbMenu() {
               İsim boş bırakılırsa rastgele isim verilir. İsim yazarsan numaralı olur: Kemal1,
               Kemal2, Kemal3…
             </p>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <label className="text-[0.62rem] text-muted">
-                Kaç üye?
-                <input
-                  className="field mt-1 h-9 text-[0.78rem]"
-                  inputMode="numeric"
-                  value={draft.count}
-                  onChange={(event) => update({ count: event.target.value.replace(/\D/g, "") })}
-                  placeholder="10"
-                />
-              </label>
-              <label className="text-[0.62rem] text-muted">
-                Saatte kaç üye?
-                <input
-                  className="field mt-1 h-9 text-[0.78rem]"
-                  inputMode="numeric"
-                  value={draft.perHour}
-                  onChange={(event) => update({ perHour: event.target.value.replace(/\D/g, "") })}
-                  placeholder="10"
-                />
-              </label>
-            </div>
+            <label className="mt-2 block text-[0.62rem] text-muted">
+              Kaç üye?
+              <input
+                className="field mt-1 h-9 text-[0.78rem]"
+                inputMode="numeric"
+                value={draft.count}
+                onChange={(event) => update({ count: event.target.value.replace(/\D/g, "") })}
+                placeholder="10"
+              />
+            </label>
             <label className="mt-2 block text-[0.62rem] text-muted">
               İsim (opsiyonel)
               <input
@@ -395,6 +424,74 @@ export function FbtbMenu() {
             >
               {busy === "dm" ? <Spinner /> : null} Mesaj gönder
             </button>
+          </section>
+
+          {/* 4) Oluşturulan üyeleri sil */}
+          <section className="rounded-xl border border-danger/30 bg-danger/5 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[0.74rem] font-bold text-text">Oluşturulan üyeleri sil</p>
+              <span className="shrink-0 text-[0.6rem] text-muted-2">{members.length} üye</span>
+            </div>
+            <p className="mt-0.5 text-[0.62rem] leading-relaxed text-muted-2">
+              Tek tek sil, istediklerini seçip sil ya da hepsini birden sil.
+            </p>
+
+            <div className="mt-2 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => void deleteMembers(selected)}
+                disabled={busy !== null || selected.length === 0}
+                className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 text-[0.68rem] font-bold text-text disabled:opacity-50"
+              >
+                {busy === "delete" ? <Spinner /> : null} Seçilenleri sil ({selected.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => void deleteAll()}
+                disabled={busy !== null || members.length === 0}
+                className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-danger/50 bg-danger/15 text-[0.68rem] font-bold text-[#ffb3bb] disabled:opacity-50"
+              >
+                {busy === "deleteAll" ? <Spinner /> : null} Hepsini sil
+              </button>
+            </div>
+
+            <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-0.5">
+              {members.length === 0 ? (
+                <p className="px-1 py-2 text-[0.64rem] text-muted-2">
+                  Henüz oluşturulmuş üye yok.
+                </p>
+              ) : (
+                members.map((member) => (
+                  <div
+                    key={member.id}
+                    className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(member.id)}
+                      onChange={() => toggleSelect(member.id)}
+                      className="h-3.5 w-3.5 accent-[#a855f7]"
+                      aria-label={`@${member.username} seç`}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[0.68rem] text-text">
+                      @{member.username}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`@${member.username} silinsin mi?`)) {
+                          void deleteMembers([member.id]);
+                        }
+                      }}
+                      disabled={busy !== null}
+                      className="shrink-0 rounded-md px-1.5 py-0.5 text-[0.62rem] font-semibold text-[#ffb3bb] hover:bg-danger/15 disabled:opacity-50"
+                    >
+                      sil
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
           </section>
 
           <p className="px-1 text-[0.58rem] leading-relaxed text-muted-2">
