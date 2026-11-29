@@ -93,19 +93,45 @@ export function FbtbMenu() {
 
   useEffect(() => {
     if (!supabase) return;
-    if (!state || state.pending <= 0) return;
-    const timer = window.setInterval(() => {
-      if (tickBusy.current) return;
-      tickBusy.current = true;
-      void (async () => {
-        await supabase.rpc("fbtb_tick");
+    const pending = state?.pending ?? 0;
+    if (pending <= 0) return;
+
+    let stopped = false;
+    let rounds = 0;
+    const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+    const run = async () => {
+      while (!stopped) {
+        if (tickBusy.current) {
+          await pause(50);
+          continue;
+        }
+        tickBusy.current = true;
+        const { data, error: tickError } = await supabase.rpc("fbtb_tick");
         tickBusy.current = false;
-        void load();
-        void loadMembers();
-      })();
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [supabase, state, load, loadMembers]);
+        if (stopped) return;
+
+        const made = typeof data === "number" ? data : 0;
+        rounds += 1;
+
+        if (rounds % 3 === 0) {
+          void load();
+          void loadMembers();
+        }
+
+        if (tickError || made === 0) {
+          // kuyruk bitti ya da başka bir cihaz üretiyor: kısa bekle, sonra tekrar dene
+          await pause(1000);
+          void load();
+        }
+      }
+    };
+
+    void run();
+    return () => {
+      stopped = true;
+    };
+  }, [supabase, state?.pending, load, loadMembers]);
 
   async function createMembers() {
     if (!supabase) return;
@@ -172,16 +198,17 @@ export function FbtbMenu() {
     setError(null);
     setBusy("deleteAll");
 
-    // Bekleyen üretim varsa durdur (fonksiyon yoksa sorun değil)
     void supabase.rpc("fbtb_stop_production");
 
+    const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+    const CHUNK = 250;
     let done = 0;
     let remaining: number | null = null;
     let fails = 0;
 
-    for (let step = 0; step < 5000; step += 1) {
+    for (let round = 0; round < 2000; round += 1) {
       const { data: listData, error: listError } = await supabase.rpc("fbtb_list_members", {
-        p_limit: 200,
+        p_limit: 1000,
       });
       if (listError) {
         fails += 1;
@@ -189,7 +216,7 @@ export function FbtbMenu() {
           setBusy(null);
           return setError("Üye listesi alınamadı. Sayfayı yenileyip tekrar dene.");
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 600));
+        await pause(600);
         continue;
       }
 
@@ -199,8 +226,15 @@ export function FbtbMenu() {
         break;
       }
 
-      const { data, error: rpcError } = await supabase.rpc("fbtb_delete_members", { p_ids: ids });
-      if (rpcError) {
+      const batches: string[][] = [];
+      for (let i = 0; i < ids.length; i += CHUNK) batches.push(ids.slice(i, i + CHUNK));
+
+      const results = await Promise.all(
+        batches.map((batch) => supabase.rpc("fbtb_delete_members", { p_ids: batch })),
+      );
+
+      const failed = results.find((item) => item.error);
+      if (failed?.error) {
         fails += 1;
         if (fails > 5) {
           setBusy(null);
@@ -208,14 +242,16 @@ export function FbtbMenu() {
             "Silme sürekli kesiliyor. Sayfayı yenileyip tekrar bas — kaldığı yerden devam eder.",
           );
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 600));
+        await pause(600);
         continue;
       }
 
       fails = 0;
-      const row = (data ?? {}) as Record<string, unknown>;
-      done += num(row.deleted);
-      remaining = num(row.remaining);
+      for (const item of results) {
+        const row = (item.data ?? {}) as Record<string, unknown>;
+        done += num(row.deleted);
+        remaining = num(row.remaining);
+      }
       setNotice(`${done} üye silindi… kalan ${remaining}`);
       if (remaining === 0) break;
     }
