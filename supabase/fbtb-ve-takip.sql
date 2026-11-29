@@ -109,6 +109,11 @@ language sql immutable as $$ select '00000000-0000-4000-8000-00000000fb7b'::uuid
 revoke all on function public.fbtb_id() from public;
 grant execute on function public.fbtb_id() to anon, authenticated;
 
+-- Bot etiketi: staff_tag kısıtı 'fbtb' değerine de izin vermeli
+alter table public.profiles drop constraint if exists profiles_staff_tag_check;
+alter table public.profiles add constraint profiles_staff_tag_check
+  check (staff_tag is null or staff_tag in ('owner', 'moderator', 'bot', 'fbtb'));
+
 -- Bot hesabının auth kaydı + profili
 create or replace function public.fbtb_ensure_profile()
 returns uuid language plpgsql security definer set search_path = public as $$
