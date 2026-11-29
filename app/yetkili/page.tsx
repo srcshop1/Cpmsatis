@@ -335,14 +335,17 @@ export default function AdminPage() {
     for (const fields of fieldSets) {
       const hasFlags = fields.includes("hidden_from_panel");
 
-      // Botlar ve panelde gizli (üretilmiş) üyeler SUNUCUDA elenir:
-      // böylece ilk 80 / 20.000 sınırı gerçek üyeler için çalışır.
       const build = (from?: number, to?: number) => {
-        let query = supabase.from("profiles").select(fields).order("created_at", { ascending: false });
+        let query = supabase.from("profiles").select(fields);
+        // Botlar hariç; gerçek üyeler (hidden=false) her zaman listede önce gelir,
+        // üretilmiş üyeler ancak "panelde görünsün" seçilmişse arkada görünür.
+        query = query.or("is_bot.eq.false,is_bot.is.null");
         if (hasFlags) {
           query = query
-            .or("is_bot.eq.false,is_bot.is.null")
-            .or("hidden_from_panel.eq.false,hidden_from_panel.is.null");
+            .order("hidden_from_panel", { ascending: true })
+            .order("created_at", { ascending: false });
+        } else {
+          query = query.order("created_at", { ascending: false });
         }
         if (from !== undefined) query = query.range(from, to ?? from);
         return query;
