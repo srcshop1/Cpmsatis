@@ -174,6 +174,36 @@ export function FbtbMenu() {
     void load();
   }
 
+  async function removeFollows() {
+    if (!supabase) return;
+    setNotice(null);
+    setError(null);
+    const target = draft.unfollowTarget.trim();
+    const all = draft.unfollowAll === "1";
+    const count = toNumber(draft.unfollowCount, 0);
+    if (!target) return setError("Takipçileri kaldırılacak kullanıcı adını yaz.");
+    if (!all && count < 1) return setError("Kaç takipçinin çıkacağını yaz ya da “Hepsi”ni işaretle.");
+    setBusy("unfollow");
+    const { data, error: rpcError } = await supabase.rpc("fbtb_unfollow_members", {
+      p_target: target,
+      p_count: all ? 1 : count,
+      p_all: all,
+    });
+    setBusy(null);
+    if (rpcError) return setError(rpcError.message);
+    const row = (data ?? {}) as Record<string, unknown>;
+    if (row.error === "no_user") return setError(`"${target}" kullanıcısı bulunamadı.`);
+    if (row.error === "none") {
+      return setError(`@${target} kullanıcısını takip eden sahte üye yok.`);
+    }
+    setNotice(
+      `@${String(row.username ?? target)}: ${num(row.removed)} takip kaldırıldı. Kalan sahte üye takibi: ${num(
+        row.remaining,
+      )}`,
+    );
+    void load();
+  }
+
   async function sendMessages() {
     if (!supabase) return;
     setNotice(null);
@@ -426,7 +456,57 @@ export function FbtbMenu() {
             </button>
           </section>
 
-          {/* 4) Oluşturulan üyeleri sil */}
+          {/* 4) Verilen takipçileri kaldır */}
+          <section className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+            <p className="text-[0.74rem] font-bold text-text">Verilen takipçileri kaldır</p>
+            <p className="mt-0.5 text-[0.62rem] leading-relaxed text-muted-2">
+              Bu sistemle bir kullanıcıya verilmiş sahte üye takiplerini geri alır.
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <label className="text-[0.62rem] text-muted">
+                Kullanıcı adı
+                <input
+                  className="field mt-1 h-9 text-[0.78rem]"
+                  value={draft.unfollowTarget}
+                  onChange={(event) => update({ unfollowTarget: event.target.value })}
+                  placeholder="kullanici"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="text-[0.62rem] text-muted">
+                Kaç takipçi?
+                <input
+                  className="field mt-1 h-9 text-[0.78rem]"
+                  inputMode="numeric"
+                  value={draft.unfollowAll === "1" ? "" : draft.unfollowCount}
+                  onChange={(event) =>
+                    update({ unfollowCount: event.target.value.replace(/\D/g, "") })
+                  }
+                  placeholder="10"
+                  disabled={draft.unfollowAll === "1"}
+                />
+              </label>
+            </div>
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-[0.66rem] text-muted">
+              <input
+                type="checkbox"
+                className="h-3.5 w-3.5 accent-[#a855f7]"
+                checked={draft.unfollowAll === "1"}
+                onChange={(event) => update({ unfollowAll: event.target.checked ? "1" : "" })}
+              />
+              Hepsi (bu kullanıcıya verilen tüm sahte üye takipleri)
+            </label>
+            <button
+              type="button"
+              onClick={() => void removeFollows()}
+              disabled={busy !== null}
+              className="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[#7c3aed]/60 bg-[#7c3aed]/20 text-[0.74rem] font-bold text-[#e9d5ff] disabled:opacity-60"
+            >
+              {busy === "unfollow" ? <Spinner /> : null} Takipten çıkar
+            </button>
+          </section>
+
+          {/* 5) Oluşturulan üyeleri sil */}
           <section className="rounded-xl border border-danger/30 bg-danger/5 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[0.74rem] font-bold text-text">Oluşturulan üyeleri sil</p>
