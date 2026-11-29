@@ -97,7 +97,7 @@ export const TAG_STYLES: Record<
     rank: 50,
   },
   fbtb: {
-    label: "FBTB",
+    label: "BOT",
     className:
       "border-[#c084fc]/60 bg-gradient-to-r from-[#1a1030] via-[#3b1178] to-[#7c3aed] text-[#f2e8ff]",
     glow: "shadow-[0_0_18px_-4px_rgba(168,85,247,0.9)]",
@@ -263,8 +263,8 @@ const STAFF_STYLES: Record<
     icon: "shield",
   },
   fbtb: {
-    label: "FBTB",
-    title: "FakeMemberTransferBot",
+    label: "BOT",
+    title: "FakeMemberTransferBot · Bot",
     ring: "bg-gradient-to-r from-[#f0d9ff] via-[#a855f7] to-[#2e1065]",
     glow: "shadow-[0_0_18px_-3px_rgba(168,85,247,0.95)]",
     inner:
