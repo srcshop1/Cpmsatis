@@ -205,4 +205,116 @@ begin
 end; $$;
 grant execute on function public.fbtb_stop_production() to authenticated;
 
+-- ---------- 5) Tüm FBTB fonksiyonlarına 120 sn süre tanı ----------
+do $$
+declare r record;
+begin
+  for r in
+    select p.oid::regprocedure as sig
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public'
+       and p.proname like 'fbtb\_%'
+  loop
+    execute format('alter function %s set statement_timeout = %L', r.sig, '120s');
+  end loop;
+end $$;
+
+-- ---------- 6) Üye listesi için index ----------
+create index if not exists fbtb_members_created_at_idx
+  on public.fbtb_members (created_at desc);
+
+create or replace function public.fbtb_list_members(p_limit integer default 200)
+returns table (id uuid, username text, avatar_url text, created_at timestamptz)
+language plpgsql security definer set search_path = public as $$
+begin
+  perform set_config('statement_timeout', '120s', true);
+  return query
+    select p.id, p.username, p.avatar_url, m.created_at
+      from public.fbtb_members m
+      join public.profiles p on p.id = m.id
+     order by m.created_at desc
+     limit greatest(1, least(coalesce(p_limit, 200), 1000));
+end; $$;
+grant execute on function public.fbtb_list_members(integer) to authenticated;
+
+-- ---------- 7) Seçilen üyeleri sil (1.000'lik parçalar) ----------
+create or replace function public.fbtb_delete_members(p_ids uuid[])
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_ids uuid[];
+  v_chunk uuid[];
+  v_deleted integer := 0;
+  v_made integer := 0;
+begin
+  if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
+  if p_ids is null or cardinality(p_ids) = 0 then
+    return jsonb_build_object('ok', false, 'error', 'empty');
+  end if;
+
+  perform set_config('statement_timeout', '120s', true);
+
+  select array_agg(m.id) into v_ids from public.fbtb_members m where m.id = any(p_ids);
+  if v_ids is null then
+    return jsonb_build_object('ok', true, 'deleted', 0, 'remaining', (select count(*) from public.fbtb_members));
+  end if;
+
+  loop
+    v_chunk := v_ids[v_made + 1 : v_made + 1000];
+    exit when v_chunk is null or cardinality(v_chunk) = 0;
+
+    delete from auth.users where id = any(v_chunk);
+    get diagnostics v_deleted = row_count;
+
+    delete from public.fbtb_members where id = any(v_chunk);
+
+    v_made := v_made + cardinality(v_chunk);
+  end loop;
+
+  return jsonb_build_object(
+    'ok', true,
+    'deleted', v_made,
+    'remaining', (select count(*) from public.fbtb_members)
+  );
+end; $$;
+grant execute on function public.fbtb_delete_members(uuid[]) to authenticated;
+
+-- ---------- 8) Tüm üretilen üyeleri sil (her çağrıda 5.000) ----------
+-- Menü, "remaining" sıfır olana kadar bu fonksiyonu tekrar çağırır.
+create or replace function public.fbtb_delete_all_members()
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_ids uuid[];
+  v_deleted integer := 0;
+begin
+  if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
+
+  perform set_config('statement_timeout', '120s', true);
+
+  -- Silme başlarken bekleyen üretimi durdur
+  update public.fbtb_batches
+     set requested = made,
+         next_run_at = now() + interval '100 years'
+   where made < requested;
+
+  select array_agg(id) into v_ids
+    from (select id from public.fbtb_members order by created_at limit 5000) t;
+
+  if v_ids is null then
+    return jsonb_build_object('ok', true, 'deleted', 0, 'remaining', 0);
+  end if;
+
+  delete from auth.users where id = any(v_ids);
+  get diagnostics v_deleted = row_count;
+
+  delete from public.fbtb_members where id = any(v_ids);
+
+  return jsonb_build_object(
+    'ok', true,
+    'deleted', v_deleted,
+    'remaining', (select count(*) from public.fbtb_members)
+  );
+end; $$;
+grant execute on function public.fbtb_delete_all_members() to authenticated;
+
 notify pgrst, 'reload schema';

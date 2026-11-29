@@ -151,7 +151,12 @@ export function FbtbMenu() {
     setBusy("delete");
     const { data, error: rpcError } = await supabase.rpc("fbtb_delete_members", { p_ids: ids });
     setBusy(null);
-    if (rpcError) return setError(rpcError.message);
+    if (rpcError) {
+      if (/statement timeout/i.test(rpcError.message)) {
+        return setError("Silme uzun sürdü ve kesildi. Daha az üye seçip tekrar dene.");
+      }
+      return setError(rpcError.message);
+    }
     const row = (data ?? {}) as Record<string, unknown>;
     if (row.error === "empty") return setError("Silinecek üye seçilmedi.");
     setNotice(`${num(row.deleted)} üye silindi. Kalan: ${num(row.remaining)}`);
@@ -166,11 +171,27 @@ export function FbtbMenu() {
     setNotice(null);
     setError(null);
     setBusy("deleteAll");
-    const { data, error: rpcError } = await supabase.rpc("fbtb_delete_all_members");
+
+    let done = 0;
+    let remaining = -1;
+    for (let i = 0; i < 500; i += 1) {
+      const { data, error: rpcError } = await supabase.rpc("fbtb_delete_all_members");
+      if (rpcError) {
+        setBusy(null);
+        if (/statement timeout/i.test(rpcError.message)) {
+          return setError("Silme uzun sürdü ve kesildi. Butona tekrar bas, kaldığı yerden devam eder.");
+        }
+        return setError(rpcError.message);
+      }
+      const row = (data ?? {}) as Record<string, unknown>;
+      done += num(row.deleted);
+      remaining = num(row.remaining);
+      setNotice(`${done} üye silindi… kalan ${remaining}`);
+      if (remaining === 0) break;
+    }
+
     setBusy(null);
-    if (rpcError) return setError(rpcError.message);
-    const row = (data ?? {}) as Record<string, unknown>;
-    setNotice(`${num(row.deleted)} üye silindi.`);
+    setNotice(`${done} üye silindi. Kalan: 0`);
     setSelected([]);
     void load();
     void loadMembers();
