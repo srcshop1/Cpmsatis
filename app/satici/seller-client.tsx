@@ -18,6 +18,7 @@ import {
 } from "@/components/icons";
 import { ListingCard } from "@/components/listing-card";
 import { FramedAvatar, ProfileTagList } from "@/components/user-badge";
+import { FollowCard } from "@/components/follow-card";
 import {
   loadExpiredListings,
   loadResponseMinutes,
@@ -317,6 +318,10 @@ export function SellerShowcaseClient() {
               >
                 Değerlendirmeleri ve tam profil <ShareIcon width={11} height={11} />
               </Link>
+
+              <div className="mt-3">
+                <FollowCard userId={profile.id} />
+              </div>
             </div>
           </div>
 
