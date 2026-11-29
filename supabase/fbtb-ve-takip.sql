@@ -255,6 +255,92 @@ end; $$;
 revoke all on function public.fbtb_new_member(text) from public;
 revoke all on function public.fbtb_new_member(text) from authenticated;
 
+-- ---------- 2.1b) Toplu üretim (tek cümle) ----------
+create or replace function public.fbtb_bulk_members(
+  p_base text,
+  p_visible boolean,
+  p_count integer
+) returns integer language plpgsql security definer set search_path = public as $$
+declare
+  v_names text[] := array[
+    'Ahmet','Mehmet','Mustafa','Ali','Hüseyin','Emre','Burak','Kerem','Yusuf','Mert',
+    'Deniz','Kaan','Onur','Serkan','Berk','Ege','Barış','Tolga','Cem','Oğuz',
+    'Ayşe','Fatma','Zeynep','Elif','Merve','Selin','Büşra','Ece','Derya','Gizem',
+    'Sude','İrem','Ceren','Melis','Esra','Buse','Nazlı','Damla','Pınar','Şeyma'
+  ];
+  v_base text;
+  v_start integer;
+  v_n integer := greatest(1, least(coalesce(p_count, 0), 5000));
+  v_ids uuid[];
+  v_made integer := 0;
+begin
+  perform set_config('statement_timeout', '120s', true);
+
+  v_base := nullif(trim(coalesce(p_base, '')), '');
+  if v_base is null then
+    v_base := v_names[1 + floor(random() * array_length(v_names, 1))::int];
+  end if;
+
+  v_base := regexp_replace(v_base, '\s+', '', 'g');
+  v_base := regexp_replace(v_base, '[^0-9A-Za-zÇĞİÖŞÜçğıöşü]', '', 'g');
+  if v_base = '' then v_base := 'Uye'; end if;
+  v_base := left(v_base, 16);
+
+  -- Aynı isimle üretilmiş en büyük numarayı bul
+  select coalesce(max(substring(p.username from char_length(v_base) + 1)::int), 0)
+    into v_start
+    from public.profiles p
+   where lower(p.username) like lower(v_base) || '%'
+     and substring(p.username from char_length(v_base) + 1) ~ '^[0-9]+$';
+
+  with nums as (
+    select g as num
+      from generate_series(v_start + 1, v_start + v_n * 4) g
+     where not exists (
+       select 1 from public.profiles p
+        where lower(p.username) = lower(v_base || g::text)
+     )
+     order by g
+     limit v_n
+  ), ids as (
+    select num, gen_random_uuid() as uid, v_base || num::text as uname
+      from nums
+  ), ins as (
+    insert into auth.users (
+      id, instance_id, aud, role, email, encrypted_password,
+      email_confirmed_at, created_at, updated_at,
+      raw_app_meta_data, raw_user_meta_data
+    )
+    select uid,
+           '00000000-0000-0000-0000-000000000000',
+           'authenticated', 'authenticated',
+           'fbtb.' || uid::text || '@cpmsatis.local',
+           'fbtb-no-login-' || uid::text,
+           now(), now(), now(),
+           '{"provider":"email","providers":["email"]}'::jsonb,
+           jsonb_build_object('username', uname, 'display_name', uname)
+      from ids
+    returning id
+  )
+  select array_agg(id) into v_ids from ins;
+
+  if v_ids is null then
+    return 0;
+  end if;
+
+  v_made := cardinality(v_ids);
+
+  update public.profiles
+     set hidden_from_panel = not coalesce(p_visible, false)
+   where id = any(v_ids);
+
+  insert into public.fbtb_members (id)
+  select unnest(v_ids)
+  on conflict do nothing;
+
+  return v_made;
+end; $$;
+
 -- ---------- 2.2) Saatlik üretim tiki ----------
 create or replace function public.fbtb_tick()
 returns integer language plpgsql security definer set search_path = public as $$
@@ -262,9 +348,11 @@ declare
   r record;
   v_chunk constant integer := 2000;
   v_need integer;
-  v_i integer;
   v_made integer := 0;
+  v_created integer;
 begin
+  perform set_config('statement_timeout', '120s', true);
+
   for r in
     select * from public.fbtb_batches
      where made < requested
@@ -273,15 +361,20 @@ begin
   loop
     v_need := least(v_chunk - v_made, r.requested - r.made);
     if v_need > 0 then
-      for v_i in 1..v_need loop
-        perform public.fbtb_new_member(r.name_template);
-        v_made := v_made + 1;
-      end loop;
+      begin
+        v_created := public.fbtb_bulk_members(r.name_template, r.visible_in_panel, v_need);
+      exception
+        when query_canceled then
+          v_created := 0;
+      end;
 
-      update public.fbtb_batches
-         set made = made + v_need,
-             next_run_at = now()
-       where id = r.id;
+      if v_created > 0 then
+        update public.fbtb_batches
+           set made = made + v_created,
+               next_run_at = now()
+         where id = r.id;
+        v_made := v_made + v_created;
+      end if;
     end if;
 
     exit when v_made >= v_chunk;
@@ -459,23 +552,20 @@ drop function if exists public.fbtb_create_members(integer, integer, text);
 
 create or replace function public.fbtb_create_members(
   p_count integer,
-  p_name text
+  p_name text,
+  p_visible boolean default false
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_count integer := greatest(1, least(coalesce(p_count, 0), 1000000));
   v_chunk integer := 2000;
   v_name text := nullif(trim(coalesce(p_name, '')), '');
   v_made integer := 0;
-  v_i integer;
+  v_visible boolean := coalesce(p_visible, false);
 begin
   if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
 
   if v_count <= v_chunk then
-    for v_i in 1..v_count loop
-      perform public.fbtb_new_member(v_name);
-      v_made := v_made + 1;
-    end loop;
-
+    v_made := public.fbtb_bulk_members(v_name, v_visible, v_count);
     return jsonb_build_object(
       'ok', true,
       'created', v_made,
@@ -484,9 +574,8 @@ begin
     );
   end if;
 
-  -- Büyük sayı: kuyruğa al, ilk parçayı şimdi oluştur
-  insert into public.fbtb_batches (owner_id, requested, per_hour, made, name_template, next_run_at)
-  values (auth.uid(), v_count, v_chunk, 0, v_name, now());
+  insert into public.fbtb_batches (owner_id, requested, per_hour, made, name_template, next_run_at, visible_in_panel)
+  values (auth.uid(), v_count, v_chunk, 0, v_name, now(), v_visible);
 
   v_made := public.fbtb_tick();
 
