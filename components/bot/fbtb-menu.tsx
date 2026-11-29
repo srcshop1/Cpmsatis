@@ -201,63 +201,113 @@ export function FbtbMenu() {
     void supabase.rpc("fbtb_stop_production");
 
     const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-    const CHUNK = 250;
+    const PARALLEL = 8;
+    const CHUNK = 2000;
+    const SLOW_CHUNK = 250;
+
     let done = 0;
     let remaining: number | null = null;
     let fails = 0;
+    let fast = true;
 
-    for (let round = 0; round < 2000; round += 1) {
-      const { data: listData, error: listError } = await supabase.rpc("fbtb_list_members", {
-        p_limit: 1000,
-      });
-      if (listError) {
-        fails += 1;
-        if (fails > 5) {
-          setBusy(null);
-          return setError("Üye listesi alınamadı. Sayfayı yenileyip tekrar dene.");
-        }
-        await pause(600);
-        continue;
-      }
-
-      const ids = ((listData ?? []) as { id: string }[]).map((row) => row.id);
-      if (ids.length === 0) {
-        remaining = 0;
-        break;
-      }
-
-      const batches: string[][] = [];
-      for (let i = 0; i < ids.length; i += CHUNK) batches.push(ids.slice(i, i + CHUNK));
-
+    // ---- Hızlı yol: 8 paralel çağrı x 2.000 üye ----
+    for (let round = 0; round < 400; round += 1) {
       const results = await Promise.all(
-        batches.map((batch) => supabase.rpc("fbtb_delete_members", { p_ids: batch })),
+        Array.from({ length: PARALLEL }, () =>
+          supabase.rpc("fbtb_delete_all_members", { p_chunk: CHUNK }),
+        ),
       );
 
-      const failed = results.find((item) => item.error);
-      if (failed?.error) {
+      const firstError = results.find((item) => item.error)?.error;
+      if (firstError) {
+        if (round === 0) {
+          fast = false;
+          break;
+        }
         fails += 1;
-        if (fails > 5) {
+        if (fails > 6) {
           setBusy(null);
           return setError(
             "Silme sürekli kesiliyor. Sayfayı yenileyip tekrar bas — kaldığı yerden devam eder.",
           );
         }
-        await pause(600);
+        await pause(500);
         continue;
       }
 
       fails = 0;
+      let roundDeleted = 0;
       for (const item of results) {
         const row = (item.data ?? {}) as Record<string, unknown>;
-        done += num(row.deleted);
+        roundDeleted += num(row.deleted);
         remaining = num(row.remaining);
       }
-      setNotice(`${done} üye silindi… kalan ${remaining}`);
-      if (remaining === 0) break;
+      done += roundDeleted;
+      setNotice(`${done} üye silindi… kalan ${Math.max(remaining ?? 0, 0)}`);
+
+      if ((remaining ?? 0) <= 0) break;
+      if (roundDeleted === 0) {
+        fails += 1;
+        if (fails > 6) break;
+        await pause(500);
+      }
+    }
+
+    // ---- Yedek yol: listele + parça parça sil ----
+    if (!fast) {
+      let slowFails = 0;
+      for (let round = 0; round < 3000; round += 1) {
+        const { data: listData, error: listError } = await supabase.rpc("fbtb_list_members", {
+          p_limit: 1000,
+        });
+        if (listError) {
+          slowFails += 1;
+          if (slowFails > 5) {
+            setBusy(null);
+            return setError("Üye listesi alınamadı. Sayfayı yenileyip tekrar dene.");
+          }
+          await pause(600);
+          continue;
+        }
+
+        const ids = ((listData ?? []) as { id: string }[]).map((row) => row.id);
+        if (ids.length === 0) {
+          remaining = 0;
+          break;
+        }
+
+        const batches: string[][] = [];
+        for (let i = 0; i < ids.length; i += SLOW_CHUNK) batches.push(ids.slice(i, i + SLOW_CHUNK));
+
+        const results = await Promise.all(
+          batches.map((batch) => supabase.rpc("fbtb_delete_members", { p_ids: batch })),
+        );
+
+        if (results.some((item) => item.error)) {
+          slowFails += 1;
+          if (slowFails > 5) {
+            setBusy(null);
+            return setError(
+              "Silme sürekli kesiliyor. Sayfayı yenileyip tekrar bas — kaldığı yerden devam eder.",
+            );
+          }
+          await pause(600);
+          continue;
+        }
+
+        slowFails = 0;
+        for (const item of results) {
+          const row = (item.data ?? {}) as Record<string, unknown>;
+          done += num(row.deleted);
+          remaining = num(row.remaining);
+        }
+        setNotice(`${done} üye silindi… kalan ${Math.max(remaining ?? 0, 0)}`);
+        if ((remaining ?? 0) <= 0) break;
+      }
     }
 
     setBusy(null);
-    setNotice(`${done} üye silindi. Kalan: ${remaining ?? 0}`);
+    setNotice(`${done} üye silindi. Kalan: ${Math.max(remaining ?? 0, 0)}`);
     setSelected([]);
     void load();
     void loadMembers();
