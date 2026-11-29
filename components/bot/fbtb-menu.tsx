@@ -50,8 +50,15 @@ export function FbtbMenu() {
 
   const load = useCallback(async () => {
     if (!supabase) return;
-    const { data, error: rpcError } = await supabase.rpc("fbtb_menu_get");
+    let result = await supabase.rpc("fbtb_menu_get");
+    if (result.error && /failed to fetch|network|load failed/i.test(result.error.message)) {
+      await new Promise((resolve) => window.setTimeout(resolve, 800));
+      await ensureSession();
+      result = await supabase.rpc("fbtb_menu_get");
+    }
+    const { data, error: rpcError } = result;
     if (rpcError) {
+      if (/failed to fetch|network|load failed/i.test(rpcError.message)) return;
       setError(rpcError.message);
       return;
     }
@@ -233,6 +240,64 @@ export function FbtbMenu() {
   }
 
   async function deleteAll() {
+    if (!supabase) return;
+    if (!window.confirm("Oluşturulan TÜM üyeler silinsin mi? Bu işlem geri alınamaz.")) return;
+    setNotice(null);
+    setError(null);
+    setBusy("deleteAll");
+
+    void supabase.rpc("fbtb_stop_production");
+
+    const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+    await ensureSession();
+
+    let done = 0;
+    let remaining = -1;
+    let fails = 0;
+
+    for (let i = 0; i < 400; i += 1) {
+      const { data, error: rpcError } = await supabase.rpc("fbtb_delete_fake", {
+        p_chunk: 2000,
+        p_budget_ms: 15000,
+      });
+
+      if (rpcError) {
+        if (/could not find the function|schema cache|PGRST202/i.test(rpcError.message)) {
+          // Sunucuda yeni fonksiyon yok: eski yönteme düş
+          setBusy(null);
+          await deleteAllLegacy();
+          return;
+        }
+
+        fails += 1;
+        if (fails > 8) {
+          setBusy(null);
+          return setError(
+            "Bağlantı sürekli kopuyor. Sayfayı yenileyip tekrar bas — kaldığı yerden devam eder.",
+          );
+        }
+        setNotice(`${done} üye silindi… bağlantı yeniden deneniyor (${fails}/8)`);
+        await pause(1500);
+        await ensureSession();
+        continue;
+      }
+
+      fails = 0;
+      const row = (data ?? {}) as Record<string, unknown>;
+      done += num(row.deleted);
+      remaining = num(row.remaining);
+      setNotice(`${done} üye silindi… kalan ${Math.max(remaining, 0)}`);
+      if (remaining <= 0) break;
+    }
+
+    setBusy(null);
+    setNotice(`${done} üye silindi. Kalan: ${Math.max(remaining, 0)}`);
+    setSelected([]);
+    void load();
+    void loadMembers();
+  }
+
+  async function deleteAllLegacy() {
     if (!supabase) return;
     if (!window.confirm("Oluşturulan TÜM üyeler silinsin mi? Bu işlem geri alınamaz.")) return;
     setNotice(null);
