@@ -26,6 +26,7 @@ export function FbtbMenu() {
   const [state, setState] = useState<MenuState | null>(null);
   const [draft, setDraft] = useState<FbtbDraft>(EMPTY_DRAFT);
   const [notice, setNotice] = useState<string | null>(null);
+  const [deleteProgress, setDeleteProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [members, setMembers] = useState<{ id: string; username: string }[]>([]);
@@ -223,6 +224,7 @@ export function FbtbMenu() {
     setNotice(null);
     setError(null);
     setBusy("delete");
+    setDeleteProgress(`${ids.length} üye siliniyor…`);
     const { data, error: rpcError } = await supabase.rpc("fbtb_delete_members", { p_ids: ids });
     setBusy(null);
     if (rpcError) {
@@ -234,6 +236,7 @@ export function FbtbMenu() {
     const row = (data ?? {}) as Record<string, unknown>;
     if (row.error === "empty") return setError("Silinecek üye seçilmedi.");
     setNotice(`${num(row.deleted)} üye silindi. Kalan: ${num(row.remaining)}`);
+    setDeleteProgress(`${num(row.deleted)} silindi · ${num(row.remaining)} kaldı`);
     setSelected([]);
     void load();
     void loadMembers();
@@ -277,6 +280,7 @@ export function FbtbMenu() {
           );
         }
         setNotice(`${done} üye silindi… bağlantı yeniden deneniyor (${fails}/8)`);
+        setDeleteProgress(`${done} silindi · bağlantı yeniden deneniyor (${fails}/8)`);
         await pause(1500);
         await ensureSession();
         continue;
@@ -287,11 +291,13 @@ export function FbtbMenu() {
       done += num(row.deleted);
       remaining = num(row.remaining);
       setNotice(`${done} üye silindi… kalan ${Math.max(remaining, 0)}`);
+      setDeleteProgress(`${done} silindi · ${Math.max(remaining, 0)} kaldı`);
       if (remaining <= 0) break;
     }
 
     setBusy(null);
     setNotice(`${done} üye silindi. Kalan: ${Math.max(remaining, 0)}`);
+    setDeleteProgress(`Bitti · ${done} silindi · ${Math.max(remaining, 0)} kaldı`);
     setSelected([]);
     void load();
     void loadMembers();
@@ -315,6 +321,7 @@ export function FbtbMenu() {
     let remaining: number | null = null;
     let fails = 0;
     let fast = true;
+    setDeleteProgress("Siliniyor… (yedek yöntem)");
 
     // ---- Hızlı yol: 8 paralel çağrı x 2.000 üye ----
     for (let round = 0; round < 400; round += 1) {
@@ -412,12 +419,14 @@ export function FbtbMenu() {
           remaining = num(row.remaining);
         }
         setNotice(`${done} üye silindi… kalan ${Math.max(remaining ?? 0, 0)}`);
+        setDeleteProgress(`${done} silindi · ${Math.max(remaining ?? 0, 0)} kaldı`);
         if ((remaining ?? 0) <= 0) break;
       }
     }
 
     setBusy(null);
     setNotice(`${done} üye silindi. Kalan: ${Math.max(remaining ?? 0, 0)}`);
+    setDeleteProgress(`Bitti · ${done} silindi · ${Math.max(remaining ?? 0, 0)} kaldı`);
     setSelected([]);
     void load();
     void loadMembers();
@@ -843,7 +852,7 @@ export function FbtbMenu() {
           <section className="rounded-xl border border-danger/30 bg-danger/5 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-[0.74rem] font-bold text-text">Oluşturulan üyeleri sil</p>
-              <span className="shrink-0 text-[0.6rem] text-muted-2">{members.length} üye</span>
+              <span className="shrink-0 text-[0.6rem] text-muted-2">{members.length} üye (liste)</span>
             </div>
             <p className="mt-0.5 text-[0.62rem] leading-relaxed text-muted-2">
               Tek tek sil, istediklerini seçip sil ya da hepsini birden sil.
@@ -861,12 +870,18 @@ export function FbtbMenu() {
               <button
                 type="button"
                 onClick={() => void deleteAll()}
-                disabled={busy !== null || members.length === 0}
+                disabled={busy !== null}
                 className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-danger/50 bg-danger/15 text-[0.68rem] font-bold text-[#ffb3bb] disabled:opacity-50"
               >
                 {busy === "deleteAll" ? <Spinner /> : null} Hepsini sil
               </button>
             </div>
+
+            {deleteProgress && (
+              <p className="mt-2 rounded-lg border border-danger/30 bg-danger/10 px-2 py-1.5 text-[0.64rem] font-semibold text-[#ffb3bb]">
+                {deleteProgress}
+              </p>
+            )}
 
             <div className="mt-2 max-h-44 space-y-1 overflow-y-auto pr-0.5">
               {members.length === 0 ? (
