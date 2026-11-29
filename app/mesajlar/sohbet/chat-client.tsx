@@ -114,6 +114,15 @@ export function ChatClient() {
   const [imageViewer, setImageViewer] = useState<string | null>(null);
   const [copyMessage, setCopyMessage] = useState<Message | null>(null);
   const longPress = useRef<{ timer: number | null; id: string | null }>({ timer: null, id: null });
+
+  /** Basılı tutmayı (uzun basış) iptal eder. Kaydırma başlayınca çağrılır. */
+  function cancelLongPress() {
+    if (longPress.current.timer) {
+      window.clearTimeout(longPress.current.timer);
+      longPress.current.timer = null;
+    }
+    longPress.current.id = null;
+  }
   const [clearedAt, setClearedAt] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [draft, setDraft] = useState("");
@@ -151,7 +160,8 @@ export function ChatClient() {
 
   const listRef = useRef<HTMLDivElement>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
-  const touchStart = useRef<{ id: string; x: number } | null>(null);
+  const touchStart = useRef<{ id: string; x: number; y: number } | null>(null);
+  const listScrolled = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -760,6 +770,11 @@ export function ChatClient() {
 
         <div
           ref={listRef}
+          onScroll={() => {
+            listScrolled.current = true;
+            cancelLongPress();
+            setDrag(null);
+          }}
           className="mt-3 h-[52vh] min-h-[260px] space-y-2 overflow-y-auto overscroll-contain rounded-2xl border border-line-soft bg-black/20 p-3 sm:h-[56vh]"
         >
           {loading && <p className="py-8 text-center text-xs text-muted-2">Yükleniyor…</p>}
@@ -787,22 +802,34 @@ export function ChatClient() {
                 className={`flex ${mine ? "justify-end" : "justify-start"}`}
                 onTouchStart={(event) => {
                   if (isBot) return;
-                  touchStart.current = { id: message.id, x: event.touches[0].clientX };
+                  const touch = event.touches[0];
+                  listScrolled.current = false;
+                  touchStart.current = { id: message.id, x: touch.clientX, y: touch.clientY };
                   if (longPress.current.timer) window.clearTimeout(longPress.current.timer);
                   longPress.current.id = message.id;
                   longPress.current.timer = window.setTimeout(() => {
                     longPress.current.timer = null;
+                    // Parmak kaydırma ile hareket ettiyse veya liste kaydıysa menü açılmaz
+                    if (listScrolled.current) return;
+                    const start = touchStart.current;
+                    if (!start || start.id !== message.id) return;
                     setCopyMessage(message);
-                  }, 520);
+                  }, 620);
                 }}
                 onTouchMove={(event) => {
                   if (isBot) return;
                   const start = touchStart.current;
                   if (!start || start.id !== message.id) return;
-                  const dx = event.touches[0].clientX - start.x;
-                  if (Math.abs(dx) > 8 && longPress.current.timer) {
-                    window.clearTimeout(longPress.current.timer);
-                    longPress.current.timer = null;
+                  const touch = event.touches[0];
+                  const dx = touch.clientX - start.x;
+                  const dy = touch.clientY - start.y;
+                  // Dikey kaydırma da yatay kaydırma da uzun basışı iptal eder
+                  if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+                    cancelLongPress();
+                    if (Math.abs(dy) > 10) {
+                      setDrag(null);
+                      return;
+                    }
                   }
                   // Kendi mesajımızı sağa, karşı tarafın mesajını sola kaydırınca yanıtlanır
                   if (mine) {
@@ -811,12 +838,14 @@ export function ChatClient() {
                     setDrag({ id: message.id, dx: Math.max(dx, -70) });
                   }
                 }}
+                onTouchCancel={() => {
+                  cancelLongPress();
+                  setDrag(null);
+                  touchStart.current = null;
+                }}
                 onTouchEnd={() => {
                   if (isBot) return;
-                  if (longPress.current.timer) {
-                    window.clearTimeout(longPress.current.timer);
-                    longPress.current.timer = null;
-                  }
+                  cancelLongPress();
                   if (drag && drag.id === message.id) {
                     const enough = mine ? drag.dx >= 44 : drag.dx <= -44;
                     if (enough) setReplyTo(message);
