@@ -306,7 +306,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       ico: "🧹", title: "Tüm sahte üyeleri sil",
       desc: "Üretilmiş bütün üyeleri siler. Her istek kısa tutulur (1.000 üye / ~3 sn), böylece zaman aşımı olmaz.",
       fields: [],
-      run: async () => {
+      run: async (_v, rapor) => {
         let done = 0;
         let left = -1;
         let mode = "fast";
@@ -320,6 +320,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
               done += Number(r.deleted || 0);
               left = Number(r.remaining || 0);
               misses = 0;
+              if (rapor) rapor(`Siliniyor… ${done} silindi · ${left} kaldı`);
               if (left <= 0) break;
               continue;
             } catch (err) {
@@ -330,6 +331,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
                 // işlem kesildi: parçayı küçültüp tekrar dene
                 misses += 1;
                 chunk = Math.max(100, Math.floor(chunk / 2));
+                if (rapor) rapor(`Sunucu yavaş — parça ${chunk} yapıldı, tekrar deneniyor…`);
                 if (misses > 8) throw new Error("Silme sürekli zaman aşımına uğruyor. SQL bloklarını çalıştırıp tekrar dene.");
                 await wait(400);
                 left = -1;
@@ -349,6 +351,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
           const res = await cheat("cheat_delete_members", { p_ids: ids });
           done += Number((res && res.deleted) || ids.length);
           left = Number(res && res.remaining !== undefined ? res.remaining : -1);
+          if (rapor) rapor(`Siliniyor… ${done} silindi${left >= 0 ? " · " + left + " kaldı" : ""}`);
           if (left === 0) break;
         }
 
@@ -675,7 +678,11 @@ button:disabled{opacity:.55;cursor:not-allowed}
       const spinner = el("span", "spin");
       btn.prepend(spinner);
       try {
-        const text = await spec.run(payload);
+        const rapor = (msg) => {
+          out.className = "result";
+          out.textContent = msg;
+        };
+        const text = await spec.run(payload, rapor);
         out.className = "result ok";
         out.textContent = text || "Tamam.";
       } catch (err) {
