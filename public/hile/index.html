@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="robots" content="noindex, nofollow" />
-<title>CPMSatis Panel</title>
+<title>CPMSatis Cheat</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='24' font-size='24'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
 <style>
 :root{
@@ -65,10 +65,10 @@ button:disabled{opacity:.55;cursor:not-allowed}
   <section id="gate" class="center">
     <header>
       <div class="brand">⚡</div>
-      <div><h1>CPMSatis Panel</h1><div class="sub">Yetkili erişimi</div></div>
+      <div><h1>CPMSatis Cheat</h1><div class="sub">Cheat panosu</div></div>
     </header>
     <div class="card">
-      <p class="desc">Devam etmek için erişim anahtarını gir.</p>
+      <p class="desc">Devam etmek için cheat anahtarını gir.</p>
       <label>Erişim anahtarı</label>
       <input id="gatePass" type="password" placeholder="••••••••••" autocomplete="off" />
       <button id="gateBtn">Giriş</button>
@@ -81,11 +81,11 @@ button:disabled{opacity:.55;cursor:not-allowed}
   <section id="app" class="hide">
     <header>
       <div class="brand">⚡</div>
-      <div><h1>CPMSatis Panel</h1><div class="sub" id="whoami">—</div></div>
+      <div><h1>CPMSatis Cheat</h1><div class="sub" id="whoami">—</div></div>
       <div class="pill" id="rolePill">—</div>
     </header>
     <div class="grid" id="cards"></div>
-    <div class="foot">Bu panel kurucu hesabıyla çalışır. İşlemler geri alınamaz, dikkatli kullan.</div>
+    <div class="foot">Anahtarı bilen herkes kullanabilir. İşlemler CPMSatis üzerinde anında etkilidir ve geri alınamaz.</div>
   </section>
 
 </div>
@@ -131,7 +131,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
   const SUPA_URL = "https://hxrseluvqsbbhzjptsuw.supabase.co";
   const SUPA_KEY = "sb_publishable_CTtQorACCiq1MW6FCMbYYw_wqIEkqU2";
   // Erişim anahtarının SHA-256 özeti (anahtar kaynağa yazılmaz)
-  const PASS_HASH = "eafaa5eabe21b2104b0c8918ac9f04497420ffd8577f13aed631c6346ee35366";
+  const PASS_HASH = "ee743aa75211ff6b7c02bca4c3aff8992d1bb80d59d1f48f6e4d8d6243a9514b";
 
   let db = null;
 
@@ -624,7 +624,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
   }
 
   // ---------------- AKIŞ ----------------
-  const PASS_MASK = "CSg5CTI1KmtoaWU="; // XOR+base64 yedek kontrol
+  const PASS_MASK = "ODM9OTI/Oy5oamhtZQ=="; // XOR+base64 yedek kontrol
 
   function maskCheck(pass) {
     try {
@@ -663,7 +663,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       const ok = await passOk(pass);
       if (!ok) {
         msg.className = "result err";
-        msg.textContent = "Erişim anahtarı yanlış.";
+        msg.textContent = "Cheat anahtarı yanlış.";
         return;
       }
       sessionStorage.setItem("ck_unlocked", "1");
@@ -688,7 +688,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
 
     try {
       const info = await cheat("cheat_whoami", {});
-      $("whoami").textContent = info && info.username ? "@" + info.username : "kurucu hesabı";
+      $("whoami").textContent = info && info.username ? "@" + info.username : "cheat modu";
       $("rolePill").textContent = (info && info.role) || "owner";
     } catch (err) {
       $("whoami").textContent = "bağlantı yok";
