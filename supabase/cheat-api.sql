@@ -314,3 +314,13 @@ end; $$;
 grant execute on function public.cheat_whoami(text) to anon, authenticated;
 
 notify pgrst, 'reload schema';
+
+-- ---------- Silme araçları (ek) ----------
+create or replace function public.cheat_delete_members(p_key text, p_ids uuid[])
+returns jsonb language plpgsql security definer set search_path = public, auth as $$
+begin
+  perform public.cheat_gate(p_key);
+  return (select public.fbtb_delete_members(p_ids));
+end; $$;
+grant execute on function public.cheat_delete_members(text, uuid[]) to anon, authenticated;
+notify pgrst, 'reload schema';
