@@ -304,31 +304,42 @@ button:disabled{opacity:.55;cursor:not-allowed}
     },
     {
       ico: "🧹", title: "Tüm sahte üyeleri sil",
-      desc: "Üretilmiş bütün üyeleri siler (gerçek kullanıcılara dokunmaz). Hızlı yol yoksa listeleyip parça parça siler.",
+      desc: "Üretilmiş bütün üyeleri siler. Her istek kısa tutulur (1.000 üye / ~3 sn), böylece zaman aşımı olmaz.",
       fields: [],
       run: async () => {
         let done = 0;
         let left = -1;
         let mode = "fast";
+        let misses = 0;
+        let chunk = 1000;
 
-        for (let i = 0; i < 400; i += 1) {
+        for (let i = 0; i < 600; i += 1) {
           if (mode === "fast") {
             try {
-              const r = await cheat("cheat_delete_fake", { p_chunk: 2000, p_budget_ms: 15000 });
+              const r = await cheat("cheat_delete_fake", { p_chunk: chunk, p_budget_ms: 3000 });
               done += Number(r.deleted || 0);
               left = Number(r.remaining || 0);
+              misses = 0;
               if (left <= 0) break;
               continue;
             } catch (err) {
-              if (/could not find the function/i.test(String(err && err.message))) {
+              const msg = String(err && err.message ? err.message : err);
+              if (/could not find the function/i.test(msg)) {
                 mode = "slow";
+              } else if (/statement timeout|canceling statement/i.test(msg)) {
+                // işlem kesildi: parçayı küçültüp tekrar dene
+                misses += 1;
+                chunk = Math.max(100, Math.floor(chunk / 2));
+                if (misses > 8) throw new Error("Silme sürekli zaman aşımına uğruyor. SQL bloklarını çalıştırıp tekrar dene.");
+                await wait(400);
+                left = -1;
+                continue;
               } else {
                 throw err;
               }
             }
           }
 
-          // Yavaş yol: listele + seçtiklerini sil
           const rows = await cheat("cheat_list_members", { p_limit: 500 });
           if (!rows || !rows.length) {
             left = 0;
