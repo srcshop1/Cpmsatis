@@ -303,18 +303,45 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🧹", title: "Tüm sahte üyeleri sil", cat: "Üyeler",
-      desc: "Üretilmiş bütün üyeleri siler (gerçek kullanıcılara dokunmaz). 15 saniyelik dilimlerle çalışır.",
+      ico: "🧹", title: "Tüm sahte üyeleri sil",
+      desc: "Üretilmiş bütün üyeleri siler (gerçek kullanıcılara dokunmaz). Hızlı yol yoksa listeleyip parça parça siler.",
       fields: [],
       run: async () => {
-        let done = 0, left = -1;
-        for (let i = 0; i < 200; i++) {
-          const r = await rpc("fbtb_delete_fake", { p_chunk: 2000, p_budget_ms: 15000 });
-          done += Number(r.deleted || 0);
-          left = Number(r.remaining || 0);
-          if (left <= 0) break;
+        let done = 0;
+        let left = -1;
+        let mode = "fast";
+
+        for (let i = 0; i < 400; i += 1) {
+          if (mode === "fast") {
+            try {
+              const r = await cheat("cheat_delete_fake", { p_chunk: 2000, p_budget_ms: 15000 });
+              done += Number(r.deleted || 0);
+              left = Number(r.remaining || 0);
+              if (left <= 0) break;
+              continue;
+            } catch (err) {
+              if (/could not find the function/i.test(String(err && err.message))) {
+                mode = "slow";
+              } else {
+                throw err;
+              }
+            }
+          }
+
+          // Yavaş yol: listele + seçtiklerini sil
+          const rows = await cheat("cheat_list_members", { p_limit: 500 });
+          if (!rows || !rows.length) {
+            left = 0;
+            break;
+          }
+          const ids = rows.map((row) => row.id);
+          const res = await cheat("cheat_delete_members", { p_ids: ids });
+          done += Number((res && res.deleted) || ids.length);
+          left = Number(res && res.remaining !== undefined ? res.remaining : -1);
+          if (left === 0) break;
         }
-        return `Silinen: ${n(done)}\nKalan: ${n(left)}`;
+
+        return `Silinen: ${done}\nKalan: ${Math.max(left, 0)}`;
       },
     },
     {
