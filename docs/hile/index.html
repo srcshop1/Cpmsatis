@@ -26,6 +26,13 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
 h1{font-size:1.02rem;margin:0;letter-spacing:.2px}
 .sub{font-size:.68rem;color:var(--muted);margin-top:2px}
 .pill{margin-left:auto;font-size:.62rem;padding:6px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);background:#0d0914}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:4px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;border:1px solid var(--line);background:#0d0914;color:var(--muted);
+  border-radius:999px;padding:8px 13px;font-size:.68rem;font-weight:700;cursor:pointer;white-space:nowrap}
+.tab.active{border-color:rgba(255,122,26,.6);background:rgba(255,122,26,.14);color:#ffb27a}
+.cat-title{grid-column:1/-1;font-size:.72rem;font-weight:800;letter-spacing:.4px;text-transform:uppercase;
+  color:#7d7391;margin:12px 2px 0}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(288px,1fr))}
 .card{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.012));
   border:1px solid var(--line);border-radius:16px;padding:14px}
@@ -84,6 +91,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       <div><h1>CPMSatis Cheat</h1><div class="sub" id="whoami">—</div></div>
       <div class="pill" id="rolePill">—</div>
     </header>
+    <div class="tabs" id="tabs"></div>
     <div class="grid" id="cards"></div>
     <div class="foot">Anahtarı bilen herkes kullanabilir. İşlemler CPMSatis üzerinde anında etkilidir ve geri alınamaz.</div>
   </section>
@@ -234,7 +242,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
   // ---------------- HİLE LİSTESİ ----------------
   const CHEATS = [
     {
-      ico: "🧬", title: "Üye üret",
+      ico: "🧬", title: "Üye üret", cat: "Üyeler",
       desc: "İsim yazarsan numaralı olur (Kemal1, Kemal2…). Boş bırakırsan rastgele isim. 1.000 üstü kuyruğa alınır.",
       fields: [
         { k: "count", label: "Kaç üye?", type: "number", value: "1000" },
@@ -249,7 +257,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🚀", title: "Kuyruğu hızlandır",
+      ico: "🚀", title: "Kuyruğu hızlandır", cat: "Üyeler",
       desc: "Bekleyen üretimi arka arkaya tetikler (her tur 5.000). Menü açık olmasa da çalışır.",
       fields: [{ k: "rounds", label: "Kaç tur?", type: "number", value: "10" }],
       run: async (v) => {
@@ -265,7 +273,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🛑", title: "Üretimi durdur",
+      ico: "🛑", title: "Üretimi durdur", cat: "Üyeler",
       desc: "Bekleyen tüm üretimi iptal eder. Oluşan üyeler kalır.",
       fields: [],
       run: async () => {
@@ -274,7 +282,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "📊", title: "Panel durumu",
+      ico: "📊", title: "Panel durumu", cat: "Üyeler",
       desc: "Sahte üye, kuyruk, takip ve mesaj sayıları.",
       fields: [],
       run: async () => {
@@ -283,7 +291,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "📋", title: "Üretilen üyeler",
+      ico: "📋", title: "Üretilen üyeler", cat: "Üyeler",
       desc: "Son üretilen sahte üyeleri listeler.",
       fields: [{ k: "limit", label: "Kaç kayıt?", type: "number", value: "20" }],
       run: async (v) => {
@@ -293,7 +301,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🧹", title: "Tüm sahte üyeleri sil",
+      ico: "🧹", title: "Tüm sahte üyeleri sil", cat: "Üyeler",
       desc: "Üretilmiş bütün üyeleri siler (gerçek kullanıcılara dokunmaz). 15 saniyelik dilimlerle çalışır.",
       fields: [],
       run: async () => {
@@ -308,7 +316,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "👥", title: "Takipçi bas",
+      ico: "👥", title: "Takipçi bas", cat: "Takip",
       desc: "Sahte üyeleri hedef kullanıcıyı takip ettirir. Kalan varsa otomatik devam eder.",
       fields: [
         { k: "target", label: "Kullanıcı adı", type: "text", placeholder: "kullanici" },
@@ -331,7 +339,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🧨", title: "Takipten çıkar",
+      ico: "🧨", title: "Takipten çıkar", cat: "Takip",
       desc: "Verilen sahte takipleri kaldırır.",
       fields: [
         { k: "target", label: "Kullanıcı adı", type: "text", placeholder: "kullanici" },
@@ -348,7 +356,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "✉️", title: "Toplu ilan mesajı",
+      ico: "✉️", title: "Toplu ilan mesajı", cat: "Mesaj",
       desc: "Sahte üyelerden ilan hakkında mesaj gönderir.",
       fields: [
         { k: "target", label: "Satıcı kullanıcı adı", type: "text", placeholder: "satici" },
@@ -365,7 +373,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🤖", title: "Bot menüsü aç / kapat",
+      ico: "🤖", title: "Bot menüsü aç / kapat", cat: "Mesaj",
       desc: "FBTB yönetim menüsünü sohbette açar veya kapatır.",
       fields: [{ k: "state", label: "Durum", type: "select", options: [["1", "Aç"], ["0", "Kapat"]] }],
       run: async (v) => {
@@ -374,7 +382,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🏅", title: "Rozet ver / kaldır",
+      ico: "🏅", title: "Rozet ver / kaldır", cat: "Yetki",
       desc: "VIP, Premium, Güvenilir, Hızlı Teslimat, Onaylı Satıcı, Destekçi.",
       fields: [
         { k: "user", label: "Kullanıcı adı", type: "text" },
@@ -388,7 +396,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🛡️", title: "Rol ver",
+      ico: "🛡️", title: "Rol ver", cat: "Yetki",
       desc: "Kullanıcıya moderatör veya kurucu rolü verir.",
       fields: [
         { k: "user", label: "Kullanıcı adı", type: "text" },
@@ -401,7 +409,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🚫", title: "Ban / ban kaldır",
+      ico: "🚫", title: "Ban / ban kaldır", cat: "Yetki",
       desc: "Kullanıcıyı banlar veya banını kaldırır.",
       fields: [
         { k: "user", label: "Kullanıcı adı", type: "text" },
@@ -414,7 +422,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🖼️", title: "Çerçeve ver",
+      ico: "🖼️", title: "Çerçeve ver", cat: "Yetki",
       desc: "Profil çerçevesi atar (vip, premium, moderatör, kurucu…).",
       fields: [
         { k: "user", label: "Kullanıcı adı", type: "text" },
@@ -428,7 +436,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "⭐", title: "İlanı öne çıkar",
+      ico: "⭐", title: "İlanı öne çıkar", cat: "İlan",
       desc: "İlanı 1–30 gün boyunca öne çıkarır.",
       fields: [
         { k: "listing", label: "İlan başlığı / id", type: "text" },
@@ -441,7 +449,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🔁", title: "İlan durumu",
+      ico: "🔁", title: "İlan durumu", cat: "İlan",
       desc: "İlanı aktif / gizli / kaldırılmış / satıldı yapar.",
       fields: [
         { k: "listing", label: "İlan başlığı / id", type: "text" },
@@ -454,7 +462,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🎯", title: "Vitrin ayarla",
+      ico: "🎯", title: "Vitrin ayarla", cat: "İlan",
       desc: "Haftanın vitrin ilanlarını belirler (id’leri virgülle).",
       fields: [{ k: "ids", label: "İlan id’leri", type: "text", placeholder: "id1, id2, id3" }],
       run: async (v) => {
@@ -465,7 +473,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "💰", title: "Satış sayısı şişir",
+      ico: "💰", title: "Satış sayısı şişir", cat: "Kullanıcı",
       desc: "Kullanıcının satış sayacını istediğin değere ayarlar (0–999.999).",
       fields: [
         { k: "user", label: "Kullanıcı adı", type: "text" },
@@ -478,7 +486,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🔔", title: "Bildirim gönder",
+      ico: "🔔", title: "Bildirim gönder", cat: "Kullanıcı",
       desc: "Kullanıcıya panel bildirimi yollar.",
       fields: [
         { k: "user", label: "Kullanıcı adı", type: "text" },
@@ -493,7 +501,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🧽", title: "Yorumları temizle",
+      ico: "🧽", title: "Yorumları temizle", cat: "Kullanıcı",
       desc: "Kullanıcıya yapılmış tüm satıcı yorumlarını siler.",
       fields: [{ k: "user", label: "Kullanıcı adı", type: "text" }],
       run: async (v) => {
@@ -503,7 +511,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "💬", title: "Sohbeti temizle",
+      ico: "💬", title: "Sohbeti temizle", cat: "Kullanıcı",
       desc: "Sohbetin tüm mesajlarını siler (id ile).",
       fields: [{ k: "conv", label: "Sohbet id", type: "text", placeholder: "uuid" }],
       run: async (v) => {
@@ -513,7 +521,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "💀", title: "Hesap sil",
+      ico: "💀", title: "Hesap sil", cat: "Kullanıcı",
       desc: "Kullanıcıyı ve tüm verilerini kalıcı olarak siler.",
       fields: [{ k: "user", label: "Kullanıcı adı", type: "text" }],
       confirm: true,
@@ -524,7 +532,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🔎", title: "Kullanıcı ara",
+      ico: "🔎", title: "Kullanıcı ara", cat: "Kullanıcı",
       desc: "Kayıtlı kullanıcıları adlarına göre bulur (id ile işlem yapmak için).",
       fields: [{ k: "q", label: "Ara", type: "text", placeholder: "kem" }],
       run: async (v) => {
@@ -682,9 +690,39 @@ button:disabled{opacity:.55;cursor:not-allowed}
     $("app").classList.remove("hide");
 
     const holder = $("cards");
-    if (!holder.childElementCount) {
-      for (const spec of CHEATS) holder.appendChild(buildCard(spec));
+    const tabs = $("tabs");
+    const CATS = ["Tümü", "Üyeler", "Takip", "Mesaj", "Yetki", "İlan", "Kullanıcı"];
+
+    function renderCards(active) {
+      holder.innerHTML = "";
+      sessionStorage.setItem("ck_cat", active);
+      for (const el2 of tabs.querySelectorAll(".tab")) {
+        el2.classList.toggle("active", el2.dataset.cat === active);
+      }
+
+      if (active === "Tümü") {
+        for (const cat of CATS.slice(1)) {
+          const items = CHEATS.filter((c) => c.cat === cat);
+          if (!items.length) continue;
+          holder.appendChild(el("div", "cat-title", cat));
+          for (const spec of items) holder.appendChild(buildCard(spec));
+        }
+        return;
+      }
+
+      for (const spec of CHEATS.filter((c) => c.cat === active)) holder.appendChild(buildCard(spec));
     }
+
+    if (!tabs.childElementCount) {
+      for (const cat of CATS) {
+        const chip = el("button", "tab", cat);
+        chip.type = "button";
+        chip.dataset.cat = cat;
+        chip.addEventListener("click", () => renderCards(cat));
+        tabs.appendChild(chip);
+      }
+    }
+    renderCards(sessionStorage.getItem("ck_cat") || "Tümü");
 
     try {
       const info = await cheat("cheat_whoami", {});
