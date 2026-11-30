@@ -65,6 +65,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{margin-top:22px;text-align:center;font-size:.6rem;color:#5c5468}
 .hide{display:none!important}
+.ver{font-size:11px;font-weight:700;color:#f97316;vertical-align:middle;margin-left:6px;opacity:.9}
 </style>
 </head>
 <body>
@@ -74,7 +75,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
   <section id="gate" class="center">
     <header>
       <div class="brand">⚡</div>
-      <div><h1>CPMSatis Cheat</h1><div class="sub">Cheat panosu</div></div>
+      <div><h1>CPMSatis Cheat <span class="ver">v13</span></h1><div class="sub">Cheat panosu</div></div>
     </header>
     <div class="card">
       <p class="desc">Devam etmek için cheat anahtarını gir.</p>
@@ -244,6 +245,62 @@ button:disabled{opacity:.55;cursor:not-allowed}
   // ---------------- HİLE LİSTESİ ----------------
   const CHEATS = [
     {
+      ico: "🧹", title: "Tüm sahte üyeleri sil",
+      desc: "Üretilmiş bütün üyeleri siler. Her istek kısa tutulur (1.000 üye / ~3 sn), böylece zaman aşımı olmaz.",
+      fields: [],
+      run: async (_v, rapor) => {
+        let done = 0;
+        let left = -1;
+        let mode = "fast";
+        let misses = 0;
+        let chunk = 1000;
+
+        for (let i = 0; i < 600; i += 1) {
+          if (mode === "fast") {
+            try {
+              const r = await cheat("cheat_delete_fake", { p_chunk: chunk, p_budget_ms: 3000 });
+              done += Number(r.deleted || 0);
+              left = Number(r.remaining || 0);
+              misses = 0;
+              if (rapor) rapor(`Siliniyor… ${done} silindi · ${left} kaldı`);
+              if (left <= 0) break;
+              continue;
+            } catch (err) {
+              const msg = String(err && err.message ? err.message : err);
+              if (/could not find the function/i.test(msg)) {
+                mode = "slow";
+              } else if (/statement timeout|canceling statement/i.test(msg)) {
+                // işlem kesildi: parçayı küçültüp tekrar dene
+                misses += 1;
+                chunk = Math.max(100, Math.floor(chunk / 2));
+                if (rapor) rapor(`Sunucu yavaş — parça ${chunk} yapıldı, tekrar deneniyor…`);
+                if (misses > 8) throw new Error("Silme sürekli zaman aşımına uğruyor. SQL bloklarını çalıştırıp tekrar dene.");
+                await wait(400);
+                left = -1;
+                continue;
+              } else {
+                throw err;
+              }
+            }
+          }
+
+          const rows = await cheat("cheat_list_members", { p_limit: 500 });
+          if (!rows || !rows.length) {
+            left = 0;
+            break;
+          }
+          const ids = rows.map((row) => row.id);
+          const res = await cheat("cheat_delete_members", { p_ids: ids });
+          done += Number((res && res.deleted) || ids.length);
+          left = Number(res && res.remaining !== undefined ? res.remaining : -1);
+          if (rapor) rapor(`Siliniyor… ${done} silindi${left >= 0 ? " · " + left + " kaldı" : ""}`);
+          if (left === 0) break;
+        }
+
+        return `Silinen: ${done}\nKalan: ${Math.max(left, 0)}`;
+      },
+    },
+    {
       ico: "🧬", title: "Üye üret", cat: "Üyeler",
       desc: "İsim yazarsan numaralı olur (Kemal1, Kemal2…). Boş bırakırsan rastgele isim. 1.000 üstü kuyruğa alınır.",
       fields: [
@@ -300,62 +357,6 @@ button:disabled{opacity:.55;cursor:not-allowed}
         const rows = await rpc("fbtb_list_members", { p_limit: Math.min(Number(v.limit || 20), 200) });
         if (!rows || !rows.length) return "Kayıt yok.";
         return rows.map((r) => `@${r.username}  ·  ${r.id.slice(0, 8)}`).join("\n");
-      },
-    },
-    {
-      ico: "🧹", title: "Tüm sahte üyeleri sil",
-      desc: "Üretilmiş bütün üyeleri siler. Her istek kısa tutulur (1.000 üye / ~3 sn), böylece zaman aşımı olmaz.",
-      fields: [],
-      run: async (_v, rapor) => {
-        let done = 0;
-        let left = -1;
-        let mode = "fast";
-        let misses = 0;
-        let chunk = 1000;
-
-        for (let i = 0; i < 600; i += 1) {
-          if (mode === "fast") {
-            try {
-              const r = await cheat("cheat_delete_fake", { p_chunk: chunk, p_budget_ms: 3000 });
-              done += Number(r.deleted || 0);
-              left = Number(r.remaining || 0);
-              misses = 0;
-              if (rapor) rapor(`Siliniyor… ${done} silindi · ${left} kaldı`);
-              if (left <= 0) break;
-              continue;
-            } catch (err) {
-              const msg = String(err && err.message ? err.message : err);
-              if (/could not find the function/i.test(msg)) {
-                mode = "slow";
-              } else if (/statement timeout|canceling statement/i.test(msg)) {
-                // işlem kesildi: parçayı küçültüp tekrar dene
-                misses += 1;
-                chunk = Math.max(100, Math.floor(chunk / 2));
-                if (rapor) rapor(`Sunucu yavaş — parça ${chunk} yapıldı, tekrar deneniyor…`);
-                if (misses > 8) throw new Error("Silme sürekli zaman aşımına uğruyor. SQL bloklarını çalıştırıp tekrar dene.");
-                await wait(400);
-                left = -1;
-                continue;
-              } else {
-                throw err;
-              }
-            }
-          }
-
-          const rows = await cheat("cheat_list_members", { p_limit: 500 });
-          if (!rows || !rows.length) {
-            left = 0;
-            break;
-          }
-          const ids = rows.map((row) => row.id);
-          const res = await cheat("cheat_delete_members", { p_ids: ids });
-          done += Number((res && res.deleted) || ids.length);
-          left = Number(res && res.remaining !== undefined ? res.remaining : -1);
-          if (rapor) rapor(`Siliniyor… ${done} silindi${left >= 0 ? " · " + left + " kaldı" : ""}`);
-          if (left === 0) break;
-        }
-
-        return `Silinen: ${done}\nKalan: ${Math.max(left, 0)}`;
       },
     },
     {
