@@ -390,6 +390,19 @@ export function UserProfileClient() {
                   <div className="animate-pop absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-xl border border-line bg-surface shadow-2xl">
                     <button
                       type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void navigator.clipboard
+                          .writeText(profile.id)
+                          .then(() => setNotice("Kullanıcı ID'si kopyalandı."))
+                          .catch(() => setNotice("ID kopyalanamadı."));
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-text hover:bg-white/5"
+                    >
+                      <span className="font-mono text-[0.72rem]">#</span> Kullanıcı ID'sini kopyala
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => void toggleBlock()}
                       className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-text hover:bg-white/5"
                     >
