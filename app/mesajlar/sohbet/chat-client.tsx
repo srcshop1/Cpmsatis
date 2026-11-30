@@ -734,6 +734,18 @@ export function ChatClient() {
                   >
                     <TrashIcon width={15} height={15} /> Sohbeti temizle
                   </button>
+                  {staffRole && conversation && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void navigator.clipboard.writeText(conversation.id);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-text hover:bg-white/5"
+                    >
+                      <span className="font-mono text-[0.7rem]">#</span> Sohbet ID'sini kopyala
+                    </button>
+                  )}
                   {staffRole && (
                     <button
                       type="button"

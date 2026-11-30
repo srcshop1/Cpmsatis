@@ -398,16 +398,35 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🛡️", title: "Rol ver", cat: "Yetki",
-      desc: "Kullanıcıya moderatör veya kurucu rolü verir.",
+      ico: "🛡️", title: "Rol / etiket ver",
+      desc: "Kurucu, moderatör ve tüm rozetleri tek yerden ver. Rozetler kaldırılabilir.",
       fields: [
         { k: "user", label: "Kullanıcı adı", type: "text" },
-        { k: "role", label: "Rol", type: "select", options: [["moderator", "Moderatör"], ["owner", "Kurucu"]] },
+        { k: "target", label: "Rol / etiket", type: "select", options: [
+          ["role:owner", "Kurucu"],
+          ["role:moderator", "Moderatör"],
+          ["tag:vip", "VIP"],
+          ["tag:premium", "Premium"],
+          ["tag:verified_seller", "Onaylı Satıcı"],
+          ["tag:trusted", "Güvenilir"],
+          ["tag:fast", "Hızlı Teslimat"],
+          ["tag:support", "Destekçi"],
+        ] },
+        { k: "remove", label: "Rozeti kaldır (rol için geçersiz)", type: "check" },
       ],
       run: async (v) => {
         const id = await resolveUser(v.user);
-        await rpc("admin_set_role", { p_user: id, p_role: v.role });
-        return `@${v.user} → ${v.role}`;
+        const target = String(v.target || "");
+
+        if (target.indexOf("role:") === 0) {
+          const role = target.slice(5);
+          await cheat("cheat_role", { p_user: id, p_role: role });
+          return `@${v.user} → ${role === "owner" ? "Kurucu" : "Moderatör"}`;
+        }
+
+        const tag = target.slice(4);
+        await cheat("cheat_tag", { p_user: id, p_tag: tag, p_remove: !!v.remove });
+        return `@${v.user} · ${tag} ${v.remove ? "kaldırıldı" : "verildi"}`;
       },
     },
     {
