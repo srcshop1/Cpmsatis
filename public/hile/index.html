@@ -245,7 +245,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
   // ---------------- HİLE LİSTESİ ----------------
   const CHEATS = [
     {
-      ico: "🧹", title: "Tüm sahte üyeleri sil",
+      ico: "🧹", title: "Tüm sahte üyeleri sil", cat: "Üyeler",
       desc: "Üretilmiş bütün üyeleri siler. Her istek kısa tutulur (1.000 üye / ~3 sn), böylece zaman aşımı olmaz.",
       fields: [],
       run: async (_v, rapor) => {
@@ -440,7 +440,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       },
     },
     {
-      ico: "🛡️", title: "Rol / etiket ver",
+      ico: "🛡️", title: "Rol / etiket ver", cat: "Yetki",
       desc: "Kurucu, moderatör ve tüm rozetleri tek yerden ver. Rozetler kaldırılabilir.",
       fields: [
         { k: "user", label: "Kullanıcı adı", type: "text" },
@@ -606,6 +606,11 @@ button:disabled{opacity:.55;cursor:not-allowed}
     },
   ];
 
+  // Kategorisi eksik/yanlis yazilmis kart kaybolmasin
+  for (const c of CHEATS) {
+    if (!c.cat) c.cat = "Diğer";
+  }
+
   // ---------------- RENDER ----------------
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -759,6 +764,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
     const holder = $("cards");
     const tabs = $("tabs");
     const CATS = ["Tümü", "Üyeler", "Takip", "Mesaj", "Yetki", "İlan", "Kullanıcı"];
+    if (CHEATS.some((c) => c.cat === "Diğer")) CATS.push("Diğer");
 
     function renderCards(active) {
       holder.innerHTML = "";
