@@ -537,7 +537,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       fields: [{ k: "conv", label: "Sohbet id", type: "text", placeholder: "uuid" }],
       run: async (v) => {
         if (!uuidRe.test(String(v.conv || "").trim())) throw new Error("Geçerli sohbet id’si yaz.");
-        const count = await rpc("admin_clear_conversation", { p_conversation: String(v.conv).trim() });
+        const count = await rpc("admin_clear_conversation", { p_conv: String(v.conv).trim() });
         return `Silinen mesaj: ${n(count)}`;
       },
     },
