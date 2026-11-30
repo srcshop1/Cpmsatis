@@ -1786,10 +1786,7 @@ export default function AdminPage() {
                         </span>
                         <span className="block truncate text-[0.66rem] text-muted-2">
                           @{profiles[listing.seller_id]?.username ?? "satıcı"} ·{" "}
-                          <Price value={listing.price} iconSize={11} /> ·{" "}
-                          <span className="font-mono text-[0.58rem]" title={`İlan ID: ${listing.id}`}>
-                            {listing.id.slice(0, 8)}
-                          </span>
+                          <Price value={listing.price} iconSize={11} />
                         </span>
                       </span>
                       {selected && <CheckIcon width={14} height={14} className="shrink-0 text-accent" />}
@@ -2252,14 +2249,6 @@ export default function AdminPage() {
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
                         @{member.username}
-                        <button
-                          type="button"
-                          title={`Kullanıcı ID: ${member.id} (kopyalamak için bas)`}
-                          onClick={() => void navigator.clipboard.writeText(member.id)}
-                          className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[0.5rem] font-normal text-muted-2"
-                        >
-                          ID
-                        </button>
                         {member.verified_seller && <VerifiedTick size={13} />}
                         {member.staff_tag && <StaffBadge tag={member.staff_tag} small />}
                         {member.banned && (

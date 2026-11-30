@@ -120,6 +120,7 @@ export function ListingDetailClient() {
   const [favorited, setFavorited] = useState(false);
   const [favBusy, setFavBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [idCopied, setIdCopied] = useState(false);
   const [related, setRelated] = useState<Listing[]>([]);
   const [responseMinutes, setResponseMinutes] = useState<number | null>(null);
   const [sellerListings, setSellerListings] = useState<Listing[]>([]);
@@ -307,6 +308,17 @@ export function ListingDetailClient() {
     if (!listing) return;
     const text = `${listing.title}\n${listingUrl()}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  }
+
+  async function copyListingId() {
+    if (!listing) return;
+    try {
+      await navigator.clipboard.writeText(listing.id);
+      setIdCopied(true);
+      window.setTimeout(() => setIdCopied(false), 1800);
+    } catch {
+      setNotice("İlan ID'si kopyalanamadı.");
+    }
   }
 
   async function copyLink() {
@@ -669,6 +681,15 @@ export function ListingDetailClient() {
                   {copied ? <CheckIcon width={15} height={15} /> : <CopyIcon width={15} height={15} />}
                 {copied ? "Kopyalandı" : "Link"}
               </button>
+                <button
+                  type="button"
+                  title={`İlan ID: ${listing.id}`}
+                  onClick={() => void copyListingId()}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-white/4 px-3 text-[0.75rem] font-semibold text-muted transition hover:text-text"
+                >
+                  {idCopied ? <CheckIcon width={15} height={15} /> : <span className="font-mono text-[0.72rem]">#</span>}
+                  {idCopied ? "Kopyalandı" : "ID"}
+                </button>
             </div>
           </div>
 
