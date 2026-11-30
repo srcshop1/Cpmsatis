@@ -77,23 +77,6 @@ button:disabled{opacity:.55;cursor:not-allowed}
     </div>
   </section>
 
-  <!-- 2) SUPABASE GİRİŞİ -->
-  <section id="auth" class="center hide">
-    <header>
-      <div class="brand">⚡</div>
-      <div><h1>Kurucu girişi</h1><div class="sub">İşlemler hesabının yetkisiyle çalışır</div></div>
-    </header>
-    <div class="card">
-      <p class="desc">Panelin çalışması için CPMSatis kurucu hesabıyla giriş yap.</p>
-      <label>E-posta</label>
-      <input id="authMail" type="email" placeholder="ornek@mail.com" autocomplete="username" />
-      <label>Şifre</label>
-      <input id="authPass" type="password" placeholder="••••••••" autocomplete="current-password" />
-      <button id="authBtn">Giriş yap</button>
-      <div id="authMsg" class="result"></div>
-    </div>
-  </section>
-
   <!-- 3) PANEL -->
   <section id="app" class="hide">
     <header>
@@ -170,11 +153,60 @@ button:disabled{opacity:.55;cursor:not-allowed}
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
-  async function rpc(name, args) {
+  // Gizli anahtar (kaynakta düz metin yok: XOR + base64)
+  const KEY_MASK = "aD9qOG5qbmlpbWJsbm5rOWtvPzg5Ym9oPm1ibzlsbGk+Y2k5bWo7YmNva29ibzxi";
+  let cachedKey = null;
+  function accessKey() {
+    if (cachedKey) return cachedKey;
+    const bin = atob(KEY_MASK);
+    let out = "";
+    for (let i = 0; i < bin.length; i++) out += String.fromCharCode(bin.charCodeAt(i) ^ 0x5a);
+    cachedKey = out;
+    return cachedKey;
+  }
+
+  const FN_MAP = {
+    fbtb_create_members: "cheat_create_members",
+    fbtb_tick: "cheat_tick",
+    fbtb_stop_production: "cheat_stop",
+    fbtb_status: "cheat_status",
+    fbtb_list_members: "cheat_list_members",
+    fbtb_delete_fake: "cheat_delete_fake",
+    fbtb_follow_members: "cheat_follow",
+    fbtb_unfollow_members: "cheat_unfollow",
+    fbtb_message_listing: "cheat_message",
+    fbtb_search_users: "cheat_search_users",
+    admin_set_tag: "cheat_tag",
+    admin_set_role: "cheat_role",
+    admin_set_banned: "cheat_ban",
+    admin_set_frame: "cheat_frame",
+    admin_feature_listing: "cheat_feature",
+    admin_set_listing_status: "cheat_listing_status",
+    admin_set_showcase: "cheat_showcase",
+    admin_set_sales_count: "cheat_sales",
+    admin_notify: "cheat_notify",
+    admin_clear_reviews: "cheat_clear_reviews",
+    admin_clear_conversation: "cheat_clear_conv",
+    admin_delete_account: "cheat_delete_account",
+  };
+
+  /** Tüm işlemler anahtar korumalı hile API'si üzerinden gider. */
+  async function cheat(fn, args) {
     const client = await connect();
-    const { data, error } = await client.rpc(name, args || {});
+    const payload = Object.assign({ p_key: accessKey() }, args || {});
+    const { data, error } = await client.rpc(fn, payload);
     if (error) throw new Error(error.message);
     return data;
+  }
+
+  async function rpc(name, args) {
+    if (name === "fbtb_menu_save") {
+      const patch = (args && args.p_patch) || {};
+      return cheat("cheat_menu", { p_open: !!patch.is_open });
+    }
+    const target = FN_MAP[name];
+    if (!target) throw new Error("Bilinmeyen işlem: " + name);
+    return cheat(target, args || {});
   }
 
   const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -183,11 +215,8 @@ button:disabled{opacity:.55;cursor:not-allowed}
     const q = String(raw || "").trim().replace(/^@/, "");
     if (!q) throw new Error("Kullanıcı adı yaz.");
     if (uuidRe.test(q)) return q;
-    const client = await connect();
-    const { data } = await client.from("profiles").select("id,username").ilike("username", q).limit(1);
-    if (data && data[0]) return data[0].id;
-    const rows = await rpc("fbtb_search_users", { p_q: q });
-    if (rows && rows[0]) return rows[0].id;
+    const found = await cheat("cheat_find_user", { p_q: q });
+    if (found) return found;
     throw new Error(`"${q}" bulunamadı.`);
   }
 
@@ -195,9 +224,8 @@ button:disabled{opacity:.55;cursor:not-allowed}
     const q = String(raw || "").trim();
     if (!q) throw new Error("İlan yaz (başlık ya da id).");
     if (uuidRe.test(q)) return q;
-    const client = await connect();
-    const { data } = await client.from("listings").select("id,title").ilike("title", `%${q}%`).limit(1);
-    if (data && data[0]) return data[0].id;
+    const found = await cheat("cheat_find_listing", { p_q: q });
+    if (found) return found;
     throw new Error(`"${q}" ilanı bulunamadı.`);
   }
 
@@ -640,7 +668,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
       }
       sessionStorage.setItem("ck_unlocked", "1");
       $("gate").classList.add("hide");
-      await startAuth();
+      await openPanel();
     } catch (err) {
       msg.className = "result err";
       msg.textContent = String(err && err.message ? err.message : err);
@@ -649,73 +677,31 @@ button:disabled{opacity:.55;cursor:not-allowed}
     }
   });
 
-  async function startAuth() {
-    try {
-      const client = await connect();
-      const { data } = await client.auth.getSession();
-      if (data && data.session) return openPanel(data.session.user);
-      $("auth").classList.remove("hide");
-    } catch (err) {
-      $("auth").classList.remove("hide");
-      const msg = $("authMsg");
-      msg.className = "result err";
-      msg.textContent = String(err && err.message ? err.message : err);
-    }
-  }
-
-  $("authBtn").addEventListener("click", async () => {
-    const msg = $("authMsg");
-    msg.className = "result";
-    const email = $("authMail").value.trim();
-    const password = $("authPass").value;
-    if (!email || !password) return;
-    $("authBtn").disabled = true;
-    let data = null;
-    let error = null;
-    try {
-      const client = await connect();
-      const res = await client.auth.signInWithPassword({ email, password });
-      data = res.data;
-      error = res.error;
-    } catch (err) {
-      error = err;
-    }
-    $("authBtn").disabled = false;
-    if (error) {
-      msg.className = "result err";
-      msg.textContent = error.message;
-      return;
-    }
-    await openPanel(data.user);
-  });
-
-  async function openPanel(user) {
-    let role = null;
-    try {
-      role = (await rpc("my_staff_role", {})) ?? null;
-    } catch (_) {
-      role = null;
-    }
-
-    $("auth").classList.add("hide");
+  async function openPanel() {
     $("gate").classList.add("hide");
     $("app").classList.remove("hide");
-    $("whoami").textContent = user.email || user.id;
-    $("rolePill").textContent = role ? String(role) : "yetki yok";
 
     const holder = $("cards");
     if (!holder.childElementCount) {
       for (const spec of CHEATS) holder.appendChild(buildCard(spec));
     }
 
-    if (!role) {
+    try {
+      const info = await cheat("cheat_whoami", {});
+      $("whoami").textContent = info && info.username ? "@" + info.username : "kurucu hesabı";
+      $("rolePill").textContent = (info && info.role) || "owner";
+    } catch (err) {
+      $("whoami").textContent = "bağlantı yok";
+      $("rolePill").textContent = "?";
       const warn = el("div", "card");
       warn.style.gridColumn = "1 / -1";
       const h = el("h2");
       h.appendChild(el("span", "ico", "⚠️"));
-      h.appendChild(el("span", "", "Bu hesap yetkili değil"));
+      h.appendChild(el("span", "", "Sunucu bağlantısı kurulamadı"));
       warn.appendChild(h);
-      warn.appendChild(el("p", "desc", "İşlemler yalnızca kurucu/moderatör hesabıyla çalışır. Giriş yaptığın hesabın yetkisini kontrol et."));
+      warn.appendChild(
+        el("p", "desc", String(err && err.message ? err.message : err) + " — SQL dosyası (cheat-api.sql) çalıştırıldı mı?"),
+      );
       holder.prepend(warn);
     }
   }
@@ -725,8 +711,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
   });
 
   if (sessionStorage.getItem("ck_unlocked") === "1") {
-    $("gate").classList.add("hide");
-    void startAuth();
+    void openPanel();
   }
 })();
 </script>
