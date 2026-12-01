@@ -200,4 +200,62 @@ begin
 end; $$;
 grant execute on function public.cheat_fill_to(text, integer) to anon, authenticated;
 
+-- ---------- 5) Tek komutla TAM silme (SQL Editor) ----------
+create or replace function public.fbtb_wipe_all(p_batch integer default 20000)
+returns jsonb language plpgsql security definer set search_path = public, auth as $$
+declare
+  v_batch integer := greatest(500, least(coalesce(p_batch, 20000), 50000));
+  v_deleted integer := 0;
+  v_now integer;
+  v_r jsonb;
+  v_remaining integer := 0;
+begin
+  perform set_config('statement_timeout', '600s', true);
+  perform set_config('lock_timeout', '10s', true);
+
+  if session_user in ('authenticator', 'anon', 'authenticated') and not public.is_owner() then
+    raise exception 'Bu işlem yalnızca kurucuya açık';
+  end if;
+
+  -- üretim kuyruğunu kapat
+  update public.fbtb_batches
+     set requested = made,
+         next_run_at = now() + interval '100 years'
+   where made < requested;
+
+  -- kayıtlı sahte üyeler: parça parça, ta ki bitene kadar
+  for i in 1..500 loop
+    v_r := public.fbtb_delete_fake(v_batch, 60000);
+    v_now := coalesce((v_r ->> 'deleted')::int, 0);
+    v_deleted := v_deleted + v_now;
+    exit when v_now = 0;
+  end loop;
+
+  -- artıklar: fbtb_members'ta olmayan eski sahte kayıtlar
+  delete from public.profiles p
+   where not exists (select 1 from public.fbtb_members m where m.id = p.id)
+     and exists (
+       select 1 from auth.users u
+        where u.id = p.id
+          and u.email like 'fbtb.%@cpmsatis.local'
+     );
+
+  delete from auth.users u where u.email like 'fbtb.%@cpmsatis.local';
+  delete from public.fbtb_members;
+  get diagnostics v_now = row_count;
+
+  select count(*) into v_remaining from public.fbtb_members;
+  return jsonb_build_object('ok', true, 'deleted', v_deleted + v_now, 'remaining', v_remaining);
+end; $$;
+grant execute on function public.fbtb_wipe_all(integer) to authenticated;
+alter function public.fbtb_wipe_all(integer) set statement_timeout = '600s';
+
+create or replace function public.cheat_wipe_all(p_key text, p_batch integer default 20000)
+returns jsonb language plpgsql security definer set search_path = public, auth as $$
+begin
+  perform public.cheat_gate(p_key);
+  return (select public.fbtb_wipe_all(p_batch));
+end; $$;
+grant execute on function public.cheat_wipe_all(text, integer) to anon, authenticated;
+
 notify pgrst, 'reload schema';
