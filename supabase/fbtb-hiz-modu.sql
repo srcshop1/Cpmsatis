@@ -20,7 +20,7 @@ begin
   perform set_config('statement_timeout', '120s', true);
   perform set_config('lock_timeout', '5s', true);
 
-  if not public.is_owner() then
+  if session_user in ('authenticator', 'anon', 'authenticated') and not public.is_owner() then
     raise exception 'Bu işlem yalnızca kurucuya açık';
   end if;
 
@@ -61,7 +61,7 @@ declare
 begin
   perform set_config('statement_timeout', '120s', true);
 
-  if not public.is_owner() then
+  if session_user in ('authenticator', 'anon', 'authenticated') and not public.is_owner() then
     raise exception 'Bu işlem yalnızca kurucuya açık';
   end if;
 
@@ -160,5 +160,44 @@ begin
   );
 end; $$;
 grant execute on function public.cheat_stats(text) to anon, authenticated;
+
+-- ---------- 2b) Hedefe kadar doldur (SQL Editor / panel) ----------
+create or replace function public.fbtb_fill_to(p_target integer)
+returns jsonb language plpgsql security definer set search_path = public, auth as $$
+declare
+  v_left integer;
+  v_made integer := 0;
+  v_r jsonb;
+  v_made_now integer;
+begin
+  perform set_config('statement_timeout', '300s', true);
+
+  if session_user in ('authenticator', 'anon', 'authenticated') and not public.is_owner() then
+    raise exception 'Bu işlem yalnızca kurucuya açık';
+  end if;
+
+  for i in 1..200 loop
+    select greatest(0, coalesce(p_target, 0) - count(*)) into v_left from public.fbtb_members;
+    exit when v_left <= 0;
+
+    v_r := public.fbtb_bulk_make(least(v_left, 20000));
+    v_made_now := coalesce((v_r ->> 'created')::int, 0);
+    v_made := v_made + v_made_now;
+    exit when v_made_now = 0;
+  end loop;
+
+  return jsonb_build_object('ok', true, 'created', v_made,
+    'total', (select count(*) from public.fbtb_members));
+end; $$;
+grant execute on function public.fbtb_fill_to(integer) to authenticated;
+alter function public.fbtb_fill_to(integer) set statement_timeout = '300s';
+
+create or replace function public.cheat_fill_to(p_key text, p_target integer)
+returns jsonb language plpgsql security definer set search_path = public, auth as $$
+begin
+  perform public.cheat_gate(p_key);
+  return (select public.fbtb_fill_to(p_target));
+end; $$;
+grant execute on function public.cheat_fill_to(text, integer) to anon, authenticated;
 
 notify pgrst, 'reload schema';
