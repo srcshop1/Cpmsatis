@@ -246,23 +246,36 @@ button:disabled{opacity:.55;cursor:not-allowed}
   const CHEATS = [
     {
       ico: "🧹", title: "Tüm sahte üyeleri sil", cat: "Üyeler",
-      desc: "Üretilmiş bütün üyeleri siler. Her istek kısa tutulur (1.000 üye / ~3 sn), böylece zaman aşımı olmaz.",
+      desc: "Üretilmiş bütün üyeleri siler. Parça boyu sunucu hızına göre kendini büyütür (en çok 4.000/istek).",
       fields: [],
       run: async (_v, rapor) => {
+        const t0 = Date.now();
         let done = 0;
         let left = -1;
         let mode = "fast";
+        let chunk = 2000;
+        let budget = 5000;
         let misses = 0;
-        let chunk = 1000;
 
         for (let i = 0; i < 600; i += 1) {
           if (mode === "fast") {
+            const started = Date.now();
             try {
-              const r = await cheat("cheat_delete_fake", { p_chunk: chunk, p_budget_ms: 3000 });
-              done += Number(r.deleted || 0);
+              const r = await cheat("cheat_delete_fake", { p_chunk: chunk, p_budget_ms: budget });
+              const deleted = Number(r.deleted || 0);
+              done += deleted;
               left = Number(r.remaining || 0);
               misses = 0;
-              if (rapor) rapor(`Siliniyor… ${done} silindi · ${left} kaldı`);
+
+              // sunucu yetistiyse parcayi buyut, yetismediyse kucult
+              if (left > 0 && deleted >= chunk) chunk = Math.min(4000, Math.floor(chunk * 1.5));
+              budget = 5000;
+
+              if (rapor) {
+                const sec = Math.max(1, Math.round((Date.now() - t0) / 1000));
+                const hiz = Math.round(done / sec);
+                rapor(`Siliniyor… ${done} silindi · ${left} kaldı · ${hiz}/sn`);
+              }
               if (left <= 0) break;
               continue;
             } catch (err) {
@@ -270,12 +283,13 @@ button:disabled{opacity:.55;cursor:not-allowed}
               if (/could not find the function/i.test(msg)) {
                 mode = "slow";
               } else if (/statement timeout|canceling statement/i.test(msg)) {
-                // işlem kesildi: parçayı küçültüp tekrar dene
                 misses += 1;
-                chunk = Math.max(100, Math.floor(chunk / 2));
-                if (rapor) rapor(`Sunucu yavaş — parça ${chunk} yapıldı, tekrar deneniyor…`);
-                if (misses > 8) throw new Error("Silme sürekli zaman aşımına uğruyor. SQL bloklarını çalıştırıp tekrar dene.");
-                await wait(400);
+                const took = Date.now() - started;
+                chunk = Math.max(200, Math.floor(chunk / 2));
+                budget = Math.max(2000, Math.min(6000, Math.floor(budget * 0.8)));
+                if (rapor) rapor(`Sunucu yavaş (${Math.round(took / 1000)} sn) — parça ${chunk}, tekrar deneniyor…`);
+                if (misses > 10) throw new Error("Silme sürekli zaman aşımına uğruyor. Supabase SQL editöründen tek seferde silmeyi dene.");
+                await wait(200);
                 left = -1;
                 continue;
               } else {
@@ -284,7 +298,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
             }
           }
 
-          const rows = await cheat("cheat_list_members", { p_limit: 500 });
+          const rows = await cheat("cheat_list_members", { p_limit: 1000 });
           if (!rows || !rows.length) {
             left = 0;
             break;
@@ -297,7 +311,8 @@ button:disabled{opacity:.55;cursor:not-allowed}
           if (left === 0) break;
         }
 
-        return `Silinen: ${done}\nKalan: ${Math.max(left, 0)}`;
+        const sec = Math.max(1, Math.round((Date.now() - t0) / 1000));
+        return `Silinen: ${done}\nKalan: ${Math.max(left, 0)}\nSüre: ${sec} sn (${Math.round(done / sec)}/sn)`;
       },
     },
     {

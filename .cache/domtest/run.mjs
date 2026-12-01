@@ -1,0 +1,15 @@
+import { JSDOM, VirtualConsole } from "jsdom";
+import fs from "fs";
+const html = fs.readFileSync("/home/user/Cpmsatis/out/hile/index.html", "utf8");
+const vc = new VirtualConsole();
+const errs = [];
+vc.on("jsdomError", (e) => errs.push("JSDOM: " + e.message));
+const dom = new JSDOM(html, { runScripts: "dangerously", url: "https://srcshop1.github.io/Cpmsatis/hile/", virtualConsole: vc, pretendToBeVisual: true });
+const w = dom.window;
+w.fetch = () => Promise.reject(new Error("offline"));
+await new Promise((r) => setTimeout(r, 400));
+w.document.getElementById("gatePass").value = "bigcheat2027?";
+w.document.getElementById("gateBtn").click();
+await new Promise((r) => setTimeout(r, 700));
+const cards = [...w.document.querySelectorAll("#cards .card h2")].map((h) => h.textContent.trim());
+console.log("KART:", cards.length, "| ilk:", cards[0], "| hata:", errs.length ? errs[0] : "yok");

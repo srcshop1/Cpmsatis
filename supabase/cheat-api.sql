@@ -324,3 +324,49 @@ begin
 end; $$;
 grant execute on function public.cheat_delete_members(text, uuid[]) to anon, authenticated;
 notify pgrst, 'reload schema';
+
+-- ---------- Hızlı silme (v2) ----------
+create index if not exists profiles_fbtb_email_idx
+  on public.profiles (email) where email like 'fbtb.%@cpmsatis.local';
+
+create or replace function public.fbtb_delete_fake(
+  p_chunk integer default 4000,
+  p_budget_ms integer default 6000
+) returns jsonb language plpgsql security definer set search_path = public, auth as $$
+declare
+  v_chunk integer := greatest(100, least(coalesce(p_chunk, 4000), 8000));
+  v_deleted integer := 0;
+  v_remaining integer;
+begin
+  perform set_config('statement_timeout', '120s', true);
+  perform set_config('lock_timeout', '5s', true);
+
+  update public.fbtb_batches
+     set requested = made,
+         next_run_at = now() + interval '100 years'
+   where made < requested;
+
+  create temp table if not exists fbtb_del_tmp (id uuid primary key) on commit drop;
+  truncate fbtb_del_tmp;
+
+  insert into fbtb_del_tmp (id)
+  select p.id
+    from public.profiles p
+   where p.email like 'fbtb.%@cpmsatis.local'
+   order by p.created_at
+   limit v_chunk;
+
+  delete from public.fbtb_members m using fbtb_del_tmp d where m.id = d.id;
+  delete from auth.users u using fbtb_del_tmp d where u.id = d.id;
+  delete from public.profiles p using fbtb_del_tmp d where p.id = d.id;
+  get diagnostics v_deleted = row_count;
+
+  select count(*) into v_remaining
+    from public.profiles
+   where email like 'fbtb.%@cpmsatis.local';
+
+  return jsonb_build_object('ok', true, 'deleted', v_deleted, 'remaining', v_remaining);
+end; $$;
+grant execute on function public.fbtb_delete_fake(integer, integer) to anon, authenticated;
+alter function public.fbtb_delete_fake(integer, integer) set statement_timeout = '120s';
+notify pgrst, 'reload schema';
