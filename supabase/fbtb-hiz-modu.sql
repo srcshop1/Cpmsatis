@@ -20,6 +20,10 @@ begin
   perform set_config('statement_timeout', '120s', true);
   perform set_config('lock_timeout', '5s', true);
 
+  if not public.is_owner() then
+    raise exception 'Bu işlem yalnızca kurucuya açık';
+  end if;
+
   -- üretim kuyruğunu durdur
   update public.fbtb_batches
      set requested = made,
@@ -43,7 +47,8 @@ begin
 
   return jsonb_build_object('ok', true, 'deleted', v_deleted, 'remaining', v_remaining);
 end; $$;
-grant execute on function public.fbtb_delete_fake(integer, integer) to anon, authenticated;
+revoke all on function public.fbtb_delete_fake(integer, integer) from anon;
+grant execute on function public.fbtb_delete_fake(integer, integer) to authenticated;
 alter function public.fbtb_delete_fake(integer, integer) set statement_timeout = '120s';
 
 -- ---------- 2) Set-bazlı toplu üretim ----------
@@ -55,6 +60,10 @@ declare
   v_total integer;
 begin
   perform set_config('statement_timeout', '120s', true);
+
+  if not public.is_owner() then
+    raise exception 'Bu işlem yalnızca kurucuya açık';
+  end if;
 
   create temp table if not exists fbtb_new_tmp (id uuid primary key, username text) on commit drop;
   truncate fbtb_new_tmp;
@@ -94,7 +103,8 @@ begin
 
   return jsonb_build_object('ok', true, 'created', v_made, 'total', v_total);
 end; $$;
-grant execute on function public.fbtb_bulk_make(integer) to anon, authenticated;
+revoke all on function public.fbtb_bulk_make(integer) from anon;
+grant execute on function public.fbtb_bulk_make(integer) to authenticated;
 alter function public.fbtb_bulk_make(integer) set statement_timeout = '120s';
 
 -- ---------- 3) Cheat sarmalayıcıları ----------
