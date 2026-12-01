@@ -190,6 +190,50 @@ export function FbtbMenu() {
     if (count < 1) return setError("Kaç üye oluşturulacağını yaz.");
     setBusy("create");
 
+    // ---- Hızlı yol: set-bazlı toplu üretim (tek çağrıda 10.000) ----
+    if (count >= 2000) {
+      const step = 10000;
+      let made = 0;
+      let total = 0;
+      let fastFailed = false;
+
+      for (let round = 0; round < 200 && made < count; round += 1) {
+        await ensureSession();
+        const want = Math.min(step, count - made);
+        const { data, error: bulkError } = await supabase.rpc("fbtb_bulk_make", { p_count: want });
+
+        if (bulkError) {
+          if (/could not find the function|does not exist/i.test(bulkError.message)) {
+            fastFailed = true;
+            break;
+          }
+          if (/failed to fetch|network|load failed|statement timeout/i.test(bulkError.message)) {
+            await supabase.auth.refreshSession();
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 600));
+            continue;
+          }
+          setBusy(null);
+          return setError("Toplu üretim başarısız. SQL'i (hız modu) çalıştırdın mı?");
+        }
+
+        const row = (data ?? {}) as Record<string, unknown>;
+        const created = num(row.created);
+        made += created;
+        total = num(row.total);
+        setNotice(`Üretiliyor… ${made} / ${count} (toplam ${total})`);
+        if (created === 0) break;
+      }
+
+      if (!fastFailed) {
+        setBusy(null);
+        void load();
+        void loadMembers();
+        setNotice(`${made} üye üretildi (hızlı mod). Toplam sahte üye: ${total}`);
+        return;
+      }
+      setNotice("Hızlı mod yok — klasik yönteme geçildi.");
+    }
+
     // Ağ hatasında sessizce tekrar dene (mobil bağlantı uzun istekte düşebiliyor)
     let result: { data: unknown; error: { message: string } | null } | null = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -331,8 +375,8 @@ export function FbtbMenu() {
     void supabase.rpc("fbtb_stop_production");
 
     const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-    const PARALLEL = 8;
-    const CHUNK = 2000;
+    const PARALLEL = 4;
+    const CHUNK = 5000;
     const SLOW_CHUNK = 250;
 
     let done = 0;
@@ -346,7 +390,7 @@ export function FbtbMenu() {
       await ensureSession();
       const results = await Promise.all(
         Array.from({ length: PARALLEL }, () =>
-          supabase.rpc("fbtb_delete_all_members", { p_chunk: CHUNK }),
+          supabase.rpc("fbtb_delete_fake", { p_chunk: CHUNK, p_budget_ms: 6000 }),
         ),
       );
 
