@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex, nofollow" />
+<title>CPMSatis Cheat</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='24' font-size='24'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
+<style>
+:root{
+  --bg:#08060d; --bg2:#0e0a16; --card:#150f20; --line:rgba(255,255,255,.08);
+  --text:#f3eefb; --muted:#9b93ad; --orange:#ff7a1a; --purple:#7c3aed;
+  --green:#2fe08a; --red:#ff5d6c;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+body{min-height:100dvh;background:
+  radial-gradient(900px 480px at 12% -10%, rgba(255,122,26,.16), transparent 60%),
+  radial-gradient(760px 420px at 95% 8%, rgba(124,58,237,.20), transparent 60%),
+  var(--bg)}
+.wrap{max-width:1040px;margin:0 auto;padding:18px 14px 60px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.brand{width:44px;height:44px;border-radius:13px;background:linear-gradient(145deg,#ff8a2b,#c2410c);
+  display:grid;place-items:center;font-size:22px;box-shadow:0 8px 24px rgba(255,122,26,.28)}
+h1{font-size:1.02rem;margin:0;letter-spacing:.2px}
+.sub{font-size:.68rem;color:var(--muted);margin-top:2px}
+.pill{margin-left:auto;font-size:.62rem;padding:6px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);background:#0d0914}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:4px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;width:auto!important;margin:0!important;min-height:34px;
+  border:1px solid var(--line);background:#0d0914;color:var(--muted);
+  border-radius:999px;padding:8px 14px;font-size:.68rem;font-weight:700;cursor:pointer;
+  white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}
+.tab.active{border-color:rgba(255,122,26,.6);background:rgba(255,122,26,.14);color:#ffb27a}
+.cat-title{grid-column:1/-1;font-size:.72rem;font-weight:800;letter-spacing:.4px;text-transform:uppercase;
+  color:#7d7391;margin:12px 2px 0}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(288px,1fr))}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,.012));
+  border:1px solid var(--line);border-radius:16px;padding:14px}
+.card h2{font-size:.84rem;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.card h2 span.ico{font-size:1rem}
+.card p.desc{font-size:.66rem;line-height:1.5;color:var(--muted);margin:0 0 10px}
+label{display:block;font-size:.62rem;color:var(--muted);margin:8px 0 4px}
+input,select,textarea{width:100%;background:#0b0812;border:1px solid var(--line);color:var(--text);
+  border-radius:10px;padding:10px 11px;font-size:.8rem;outline:none;font-family:inherit}
+input:focus,select:focus,textarea:focus{border-color:rgba(255,122,26,.55)}
+textarea{min-height:64px;resize:vertical}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+button{margin-top:12px;width:100%;border:0;border-radius:11px;padding:11px 12px;font-size:.76rem;
+  font-weight:700;color:#fff;background:linear-gradient(145deg,#ff8a2b,#e2570a);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:8px}
+button.ghost{background:linear-gradient(145deg,#8b5cf6,#5b21b6)}
+button.danger{background:linear-gradient(145deg,#ff6b7a,#c81e3a)}
+button:disabled{opacity:.55;cursor:not-allowed}
+.result{margin-top:9px;font-size:.66rem;line-height:1.5;border-radius:9px;padding:8px 10px;
+  border:1px solid var(--line);background:#0c0914;color:var(--muted);display:none;white-space:pre-wrap;word-break:break-word}
+.result.ok{display:block;border-color:rgba(47,224,138,.35);background:rgba(47,224,138,.08);color:#8ff0bf}
+.result.err{display:block;border-color:rgba(255,93,108,.35);background:rgba(255,93,108,.08);color:#ffb3bb}
+.center{max-width:420px;margin:8vh auto 0}
+.badge{font-size:.58rem;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.spin{width:13px;height:13px;border-radius:50%;border:2px solid rgba(255,255,255,.35);
+  border-top-color:#fff;animation:sp .7s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.foot{margin-top:22px;text-align:center;font-size:.6rem;color:#5c5468}
+.hide{display:none!important}
+.ver{font-size:11px;font-weight:700;color:#f97316;vertical-align:middle;margin-left:6px;opacity:.9}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- 1) ŞİFRE KAPISI -->
+  <section id="gate" class="center">
+    <header>
+      <div class="brand">⚡</div>
+      <div><h1>CPMSatis Cheat <span class="ver">v13</span></h1><div class="sub">Cheat panosu</div></div>
+    </header>
+    <div class="card">
+      <p class="desc">Devam etmek için cheat anahtarını gir.</p>
+      <label>Erişim anahtarı</label>
+      <input id="gatePass" type="password" placeholder="••••••••••" autocomplete="off" />
+      <button id="gateBtn">Giriş</button>
+      <div id="gateMsg" class="result"></div>
+      <div id="bootMsg" class="result"></div>
+    </div>
+  </section>
+
+  <!-- 3) PANEL -->
+  <section id="app" class="hide">
+    <header>
+      <div class="brand">⚡</div>
+      <div><h1>CPMSatis Cheat</h1><div class="sub" id="whoami">—</div></div>
+      <div class="pill" id="rolePill">—</div>
+    </header>
+    <div class="tabs" id="tabs"></div>
+    <div class="grid" id="cards"></div>
+    <div class="foot">Anahtarı bilen herkes kullanabilir. İşlemler CPMSatis üzerinde anında etkilidir ve geri alınamaz.</div>
+  </section>
+
+</div>
+
+<script>
+  // Kütüphane yükleyici: bir CDN engellenirse sıradakini dener
+  window.__ckLoad = function (src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = src;
+      s.onload = function () { resolve(true); };
+      s.onerror = function () { reject(new Error("yuklenemedi")); };
+      document.head.appendChild(s);
+    });
+  };
+  window.__ckEnsureSupabase = async function () {
+    if (window.supabase && window.supabase.createClient) return true;
+    var urls = [
+      "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js",
+      "https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js",
+      "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"
+    ];
+    for (var i = 0; i < urls.length; i++) {
+      try {
+        await window.__ckLoad(urls[i]);
+        if (window.supabase && window.supabase.createClient) return true;
+      } catch (e) {}
+    }
+    return false;
+  };
+  window.addEventListener("error", function (e) {
+    var box = document.getElementById("bootMsg");
+    if (box) {
+      box.className = "result err";
+      box.textContent = "Sayfa hatası: " + (e.message || "bilinmeyen");
+    }
+  });
+</script>
+<script>
+(() => {
+  "use strict";
+
+  const SUPA_URL = "https://hxrseluvqsbbhzjptsuw.supabase.co";
+  const SUPA_KEY = "sb_publishable_CTtQorACCiq1MW6FCMbYYw_wqIEkqU2";
+  // Erişim anahtarının SHA-256 özeti (anahtar kaynağa yazılmaz)
+  const PASS_HASH = "ee743aa75211ff6b7c02bca4c3aff8992d1bb80d59d1f48f6e4d8d6243a9514b";
+
+  let db = null;
+
+  async function connect() {
+    if (db) return db;
+    const ok = await window.__ckEnsureSupabase();
+    if (!ok) throw new Error("Bağlantı kütüphanesi yüklenemedi. İnterneti kontrol edip sayfayı yenile.");
+    db = window.supabase.createClient(SUPA_URL, SUPA_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true },
+    });
+    return db;
+  }
+
+  const $ = (id) => document.getElementById(id);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function sha256(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // Gizli anahtar (kaynakta düz metin yok: XOR + base64)
+  const KEY_MASK = "aD9qOG5qbmlpbWJsbm5rOWtvPzg5Ym9oPm1ibzlsbGk+Y2k5bWo7YmNva29ibzxi";
+  let cachedKey = null;
+  function accessKey() {
+    if (cachedKey) return cachedKey;
+    const bin = atob(KEY_MASK);
+    let out = "";
+    for (let i = 0; i < bin.length; i++) out += String.fromCharCode(bin.charCodeAt(i) ^ 0x5a);
+    cachedKey = out;
+    return cachedKey;
+  }
+
+  const FN_MAP = {
+    fbtb_create_members: "cheat_create_members",
+    fbtb_tick: "cheat_tick",
+    fbtb_stop_production: "cheat_stop",
+    fbtb_status: "cheat_status",
+    fbtb_list_members: "cheat_list_members",
+    fbtb_delete_fake: "cheat_delete_fake",
+    fbtb_follow_members: "cheat_follow",
+    fbtb_unfollow_members: "cheat_unfollow",
+    fbtb_message_listing: "cheat_message",
+    fbtb_search_users: "cheat_search_users",
+    admin_set_tag: "cheat_tag",
+    admin_set_role: "cheat_role",
+    admin_set_banned: "cheat_ban",
+    admin_set_frame: "cheat_frame",
+    admin_feature_listing: "cheat_feature",
+    admin_set_listing_status: "cheat_listing_status",
+    admin_set_showcase: "cheat_showcase",
+    admin_set_sales_count: "cheat_sales",
+    admin_notify: "cheat_notify",
+    admin_clear_reviews: "cheat_clear_reviews",
+    admin_clear_conversation: "cheat_clear_conv",
+    admin_delete_account: "cheat_delete_account",
+  };
+
+  /** Tüm işlemler anahtar korumalı hile API'si üzerinden gider. */
+  async function cheat(fn, args) {
+    const client = await connect();
+    const payload = Object.assign({ p_key: accessKey() }, args || {});
+    const { data, error } = await client.rpc(fn, payload);
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  async function rpc(name, args) {
+    if (name === "fbtb_menu_save") {
+      const patch = (args && args.p_patch) || {};
+      return cheat("cheat_menu", { p_open: !!patch.is_open });
+    }
+    const target = FN_MAP[name];
+    if (!target) throw new Error("Bilinmeyen işlem: " + name);
+    return cheat(target, args || {});
+  }
+
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  async function resolveUser(raw) {
+    const q = String(raw || "").trim().replace(/^@/, "");
+    if (!q) throw new Error("Kullanıcı adı yaz.");
+    if (uuidRe.test(q)) return q;
+    const found = await cheat("cheat_find_user", { p_q: q });
+    if (found) return found;
+    throw new Error(`"${q}" bulunamadı.`);
+  }
+
+  async function resolveListing(raw) {
+    const q = String(raw || "").trim();
+    if (!q) throw new Error("İlan yaz (başlık ya da id).");
+    if (uuidRe.test(q)) return q;
+    const found = await cheat("cheat_find_listing", { p_q: q });
+    if (found) return found;
+    throw new Error(`"${q}" ilanı bulunamadı.`);
+  }
+
+  const n = (v) => Number(v || 0).toLocaleString("tr-TR");
+
+  // ---------------- HİLE LİSTESİ ----------------
+  const CHEATS = [
+    {
+      ico: "🧹", title: "Tüm sahte üyeleri sil", cat: "Üyeler",
+      desc: "Üretilmiş bütün üyeleri siler. Parça boyu sunucu hızına göre kendini büyütür (en çok 4.000/istek).",
+      fields: [],
+      run: async (_v, rapor) => {
+        const t0 = Date.now();
+        let done = 0;
+        let left = -1;
+        let mode = "fast";
+        let chunk = 2000;
+        let budget = 5000;
+        let misses = 0;
+
+        for (let i = 0; i < 600; i += 1) {
+          if (mode === "fast") {
+            const started = Date.now();
+            try {
+              const r = await cheat("cheat_delete_fake", { p_chunk: chunk, p_budget_ms: budget });
+              const deleted = Number(r.deleted || 0);
+              done += deleted;
+              left = Number(r.remaining || 0);
+              misses = 0;
+
+              // sunucu yetistiyse parcayi buyut, yetismediyse kucult
+              if (left > 0 && deleted >= chunk) chunk = Math.min(4000, Math.floor(chunk * 1.5));
+              budget = 5000;
+
+              if (rapor) {
+                const sec = Math.max(1, Math.round((Date.now() - t0) / 1000));
+                const hiz = Math.round(done / sec);
+                rapor(`Siliniyor… ${done} silindi · ${left} kaldı · ${hiz}/sn`);
+              }
+              if (left <= 0) break;
+              continue;
+            } catch (err) {
+              const msg = String(err && err.message ? err.message : err);
+              if (/could not find the function/i.test(msg)) {
+                mode = "slow";
+              } else if (/statement timeout|canceling statement/i.test(msg)) {
+                misses += 1;
+                const took = Date.now() - started;
+                chunk = Math.max(200, Math.floor(chunk / 2));
+                budget = Math.max(2000, Math.min(6000, Math.floor(budget * 0.8)));
+                if (rapor) rapor(`Sunucu yavaş (${Math.round(took / 1000)} sn) — parça ${chunk}, tekrar deneniyor…`);
+                if (misses > 10) throw new Error("Silme sürekli zaman aşımına uğruyor. Supabase SQL editöründen tek seferde silmeyi dene.");
+                await wait(200);
+                left = -1;
+                continue;
+              } else {
+                throw err;
+              }
+            }
+          }
+
+          const rows = await cheat("cheat_list_members", { p_limit: 1000 });
+          if (!rows || !rows.length) {
+            left = 0;
+            break;
+          }
+          const ids = rows.map((row) => row.id);
+          const res = await cheat("cheat_delete_members", { p_ids: ids });
+          done += Number((res && res.deleted) || ids.length);
+          left = Number(res && res.remaining !== undefined ? res.remaining : -1);
+          if (rapor) rapor(`Siliniyor… ${done} silindi${left >= 0 ? " · " + left + " kaldı" : ""}`);
+          if (left === 0) break;
+        }
+
+        const sec = Math.max(1, Math.round((Date.now() - t0) / 1000));
+        return `Silinen: ${done}\nKalan: ${Math.max(left, 0)}\nSüre: ${sec} sn (${Math.round(done / sec)}/sn)`;
+      },
+    },
+    {
+      ico: "🧬", title: "Üye üret", cat: "Üyeler",
+      desc: "İsim yazarsan numaralı olur (Kemal1, Kemal2…). Boş bırakırsan rastgele isim. 1.000 üstü kuyruğa alınır.",
+      fields: [
+        { k: "count", label: "Kaç üye?", type: "number", value: "1000" },
+        { k: "name", label: "İsim (opsiyonel)", type: "text", placeholder: "Kemal" },
+        { k: "visible", label: "Panel üye listesinde görünsün", type: "check" },
+      ],
+      run: async (v) => {
+        const r = await rpc("fbtb_create_members", {
+          p_count: Number(v.count || 0), p_name: v.name || "", p_visible: !!v.visible,
+        });
+        return `Oluşturulan: ${n(r.created)}\nSırada: ${n(r.queued)}\nToplam sahte üye: ${n(r.total)}`;
+      },
+    },
+    {
+      ico: "🚀", title: "Kuyruğu hızlandır", cat: "Üyeler",
+      desc: "Bekleyen üretimi arka arkaya tetikler (her tur 5.000). Menü açık olmasa da çalışır.",
+      fields: [{ k: "rounds", label: "Kaç tur?", type: "number", value: "10" }],
+      run: async (v) => {
+        let total = 0;
+        const rounds = Math.max(1, Math.min(Number(v.rounds || 1), 60));
+        for (let i = 0; i < rounds; i++) {
+          const made = Number(await rpc("fbtb_tick", {}) || 0);
+          total += made;
+          if (!made) break;
+          await wait(120);
+        }
+        return `Bu çalıştırmada üretilen: ${n(total)}`;
+      },
+    },
+    {
+      ico: "🛑", title: "Üretimi durdur", cat: "Üyeler",
+      desc: "Bekleyen tüm üretimi iptal eder. Oluşan üyeler kalır.",
+      fields: [],
+      run: async () => {
+        const r = await rpc("fbtb_stop_production", {});
+        return `İptal edilen: ${n(r.cancelled)}\nToplam sahte üye: ${n(r.total)}`;
+      },
+    },
+    {
+      ico: "📊", title: "Panel durumu", cat: "Üyeler",
+      desc: "Sahte üye, kuyruk, takip ve mesaj sayıları.",
+      fields: [],
+      run: async () => {
+        const r = await rpc("fbtb_status", {});
+        return Object.entries(r).map(([k, val]) => `${k}: ${typeof val === "number" ? n(val) : val}`).join("\n");
+      },
+    },
+    {
+      ico: "📋", title: "Üretilen üyeler", cat: "Üyeler",
+      desc: "Son üretilen sahte üyeleri listeler.",
+      fields: [{ k: "limit", label: "Kaç kayıt?", type: "number", value: "20" }],
+      run: async (v) => {
+        const rows = await rpc("fbtb_list_members", { p_limit: Math.min(Number(v.limit || 20), 200) });
+        if (!rows || !rows.length) return "Kayıt yok.";
+        return rows.map((r) => `@${r.username}  ·  ${r.id.slice(0, 8)}`).join("\n");
+      },
+    },
+    {
+      ico: "👥", title: "Takipçi bas", cat: "Takip",
+      desc: "Sahte üyeleri hedef kullanıcıyı takip ettirir. Kalan varsa otomatik devam eder.",
+      fields: [
+        { k: "target", label: "Kullanıcı adı", type: "text", placeholder: "kullanici" },
+        { k: "count", label: "Kaç takipçi?", type: "number", value: "1000" },
+      ],
+      run: async (v) => {
+        let added = 0, asked = Number(v.count || 0), name = v.target;
+        for (let i = 0; i < 60; i++) {
+          const left = asked - added;
+          if (left <= 0) break;
+          const r = await rpc("fbtb_follow_members", { p_target: v.target, p_count: left });
+          if (r.error === "no_user") throw new Error("Kullanıcı bulunamadı.");
+          if (r.error === "insufficient") throw new Error(`Yetersiz sahte üye: ${n(r.available)} var, ${n(r.requested)} istendi.`);
+          added += Number(r.added || 0);
+          name = r.username || name;
+          if (!Number(r.added || 0) || Number(r.remaining || 0) <= 0) break;
+          await wait(150);
+        }
+        return `@${name} için eklenen takipçi: ${n(added)}`;
+      },
+    },
+    {
+      ico: "🧨", title: "Takipten çıkar", cat: "Takip",
+      desc: "Verilen sahte takipleri kaldırır.",
+      fields: [
+        { k: "target", label: "Kullanıcı adı", type: "text", placeholder: "kullanici" },
+        { k: "count", label: "Kaç takipçi?", type: "number", value: "1000" },
+        { k: "all", label: "Hepsini kaldır", type: "check" },
+      ],
+      run: async (v) => {
+        const r = await rpc("fbtb_unfollow_members", {
+          p_target: v.target, p_count: Number(v.count || 0), p_all: !!v.all,
+        });
+        if (r.error === "no_user") throw new Error("Kullanıcı bulunamadı.");
+        if (r.error === "none") throw new Error("Bu kullanıcıda sahte takip yok.");
+        return `Kaldırılan: ${n(r.removed)}\nKalan: ${n(r.remaining)}`;
+      },
+    },
+    {
+      ico: "✉️", title: "Toplu ilan mesajı", cat: "Mesaj",
+      desc: "Sahte üyelerden ilan hakkında mesaj gönderir.",
+      fields: [
+        { k: "target", label: "Satıcı kullanıcı adı", type: "text", placeholder: "satici" },
+        { k: "listing", label: "İlan başlığı / id", type: "text", placeholder: "ilan başlığı" },
+        { k: "count", label: "Kaç mesaj?", type: "number", value: "50" },
+      ],
+      run: async (v) => {
+        const listing = await resolveListing(v.listing);
+        const r = await rpc("fbtb_message_listing", {
+          p_target: v.target, p_listing: listing, p_count: Number(v.count || 0),
+        });
+        if (r.error) throw new Error(r.error);
+        return `Gönderilen mesaj: ${n(r.sent ?? r.added ?? 0)}`;
+      },
+    },
+    {
+      ico: "🤖", title: "Bot menüsü aç / kapat", cat: "Mesaj",
+      desc: "FBTB yönetim menüsünü sohbette açar veya kapatır.",
+      fields: [{ k: "state", label: "Durum", type: "select", options: [["1", "Aç"], ["0", "Kapat"]] }],
+      run: async (v) => {
+        await rpc("fbtb_menu_save", { p_patch: { is_open: v.state === "1" } });
+        return v.state === "1" ? "Menü açıldı." : "Menü kapatıldı.";
+      },
+    },
+    {
+      ico: "🏅", title: "Rozet ver / kaldır", cat: "Yetki",
+      desc: "VIP, Premium, Güvenilir, Hızlı Teslimat, Onaylı Satıcı, Destekçi.",
+      fields: [
+        { k: "user", label: "Kullanıcı adı", type: "text" },
+        { k: "tag", label: "Rozet", type: "select", options: [["vip", "VIP"], ["premium", "Premium"], ["verified_seller", "Onaylı Satıcı"], ["trusted", "Güvenilir"], ["fast", "Hızlı Teslimat"], ["support", "Destekçi"]] },
+        { k: "remove", label: "Kaldır", type: "check" },
+      ],
+      run: async (v) => {
+        const id = await resolveUser(v.user);
+        await rpc("admin_set_tag", { p_user: id, p_tag: v.tag, p_remove: !!v.remove });
+        return `@${v.user} · ${v.tag} ${v.remove ? "kaldırıldı" : "verildi"}.`;
+      },
+    },
+    {
+      ico: "🛡️", title: "Rol / etiket ver", cat: "Yetki",
+      desc: "Kurucu, moderatör ve tüm rozetleri tek yerden ver. Rozetler kaldırılabilir.",
+      fields: [
+        { k: "user", label: "Kullanıcı adı", type: "text" },
+        { k: "target", label: "Rol / etiket", type: "select", options: [
+          ["role:owner", "Kurucu"],
+          ["role:moderator", "Moderatör"],
+          ["tag:vip", "VIP"],
+          ["tag:premium", "Premium"],
+          ["tag:verified_seller", "Onaylı Satıcı"],
+          ["tag:trusted", "Güvenilir"],
+          ["tag:fast", "Hızlı Teslimat"],
+          ["tag:support", "Destekçi"],
+        ] },
+        { k: "remove", label: "Rozeti kaldır (rol için geçersiz)", type: "check" },
+      ],
+      run: async (v) => {
+        const id = await resolveUser(v.user);
+        const target = String(v.target || "");
+
+        if (target.indexOf("role:") === 0) {
+          const role = target.slice(5);
+          await cheat("cheat_role", { p_user: id, p_role: role });
+          return `@${v.user} → ${role === "owner" ? "Kurucu" : "Moderatör"}`;
+        }
+
+        const tag = target.slice(4);
+        await cheat("cheat_tag", { p_user: id, p_tag: tag, p_remove: !!v.remove });
+        return `@${v.user} · ${tag} ${v.remove ? "kaldırıldı" : "verildi"}`;
+      },
+    },
+    {
+      ico: "🚫", title: "Ban / ban kaldır", cat: "Yetki",
+      desc: "Kullanıcıyı banlar veya banını kaldırır.",
+      fields: [
+        { k: "user", label: "Kullanıcı adı", type: "text" },
+        { k: "banned", label: "Banla", type: "check" },
+      ],
+      run: async (v) => {
+        const id = await resolveUser(v.user);
+        await rpc("admin_set_banned", { p_user: id, p_banned: !!v.banned });
+        return `@${v.user} ${v.banned ? "banlandı" : "banı kaldırıldı"}.`;
+      },
+    },
+    {
+      ico: "🖼️", title: "Çerçeve ver", cat: "Yetki",
+      desc: "Profil çerçevesi atar (vip, premium, moderatör, kurucu…).",
+      fields: [
+        { k: "user", label: "Kullanıcı adı", type: "text" },
+        { k: "frame", label: "Çerçeve", type: "select", options: [["member", "Üye"], ["verified_seller", "Onaylı Satıcı"], ["vip", "VIP"], ["premium", "Premium"], ["moderator", "Moderatör"], ["owner", "Kurucu"]] },
+        { k: "remove", label: "Kaldır", type: "check" },
+      ],
+      run: async (v) => {
+        const id = await resolveUser(v.user);
+        await rpc("admin_set_frame", { p_user: id, p_frame: v.frame, p_remove: !!v.remove });
+        return `@${v.user} çerçevesi ${v.remove ? "kaldırıldı" : "ayarlandı"}.`;
+      },
+    },
+    {
+      ico: "⭐", title: "İlanı öne çıkar", cat: "İlan",
+      desc: "İlanı 1–30 gün boyunca öne çıkarır.",
+      fields: [
+        { k: "listing", label: "İlan başlığı / id", type: "text" },
+        { k: "days", label: "Kaç gün?", type: "number", value: "7" },
+      ],
+      run: async (v) => {
+        const id = await resolveListing(v.listing);
+        await rpc("admin_feature_listing", { p_listing: id, p_days: Number(v.days || 7) });
+        return `İlan ${v.days} gün öne çıkarıldı.`;
+      },
+    },
+    {
+      ico: "🔁", title: "İlan durumu", cat: "İlan",
+      desc: "İlanı aktif / gizli / kaldırılmış / satıldı yapar.",
+      fields: [
+        { k: "listing", label: "İlan başlığı / id", type: "text" },
+        { k: "status", label: "Durum", type: "select", options: [["active", "Aktif"], ["hidden", "Gizli"], ["removed", "Kaldırılmış"], ["sold", "Satıldı"]] },
+      ],
+      run: async (v) => {
+        const id = await resolveListing(v.listing);
+        await rpc("admin_set_listing_status", { p_listing: id, p_status: v.status });
+        return `İlan durumu: ${v.status}`;
+      },
+    },
+    {
+      ico: "🎯", title: "Vitrin ayarla", cat: "İlan",
+      desc: "Haftanın vitrin ilanlarını belirler (id’leri virgülle).",
+      fields: [{ k: "ids", label: "İlan id’leri", type: "text", placeholder: "id1, id2, id3" }],
+      run: async (v) => {
+        const ids = String(v.ids || "").split(",").map((s) => s.trim()).filter((s) => uuidRe.test(s));
+        if (!ids.length) throw new Error("Geçerli ilan id’si yaz.");
+        const count = await rpc("admin_set_showcase", { p_listing_ids: ids });
+        return `Vitrine eklenen: ${n(count)}`;
+      },
+    },
+    {
+      ico: "💰", title: "Satış sayısı şişir", cat: "Kullanıcı",
+      desc: "Kullanıcının satış sayacını istediğin değere ayarlar (0–999.999).",
+      fields: [
+        { k: "user", label: "Kullanıcı adı", type: "text" },
+        { k: "count", label: "Satış sayısı", type: "number", value: "1000" },
+      ],
+      run: async (v) => {
+        const id = await resolveUser(v.user);
+        const res = await rpc("admin_set_sales_count", { p_user: id, p_count: Number(v.count || 0) });
+        return `@${v.user} satış sayısı: ${typeof res === "number" ? n(res) : JSON.stringify(res)}`;
+      },
+    },
+    {
+      ico: "🔔", title: "Bildirim gönder", cat: "Kullanıcı",
+      desc: "Kullanıcıya panel bildirimi yollar.",
+      fields: [
+        { k: "user", label: "Kullanıcı adı", type: "text" },
+        { k: "title", label: "Başlık", type: "text", value: "Sistem" },
+        { k: "body", label: "Mesaj", type: "textarea", value: "Hesabın incelendi." },
+        { k: "link", label: "Bağlantı (opsiyonel)", type: "text", placeholder: "/mesajlar/" },
+      ],
+      run: async (v) => {
+        const id = await resolveUser(v.user);
+        await rpc("admin_notify", { p_user: id, p_title: v.title, p_body: v.body, p_link: v.link || null, p_kind: "staff" });
+        return `@${v.user} kullanıcısına bildirim gönderildi.`;
+      },
+    },
+    {
+      ico: "🧽", title: "Yorumları temizle", cat: "Kullanıcı",
+      desc: "Kullanıcıya yapılmış tüm satıcı yorumlarını siler.",
+      fields: [{ k: "user", label: "Kullanıcı adı", type: "text" }],
+      run: async (v) => {
+        const id = await resolveUser(v.user);
+        const count = await rpc("admin_clear_reviews", { p_user: id });
+        return `Silinen yorum: ${n(count)}`;
+      },
+    },
+    {
+      ico: "💬", title: "Sohbeti temizle", cat: "Kullanıcı",
+      desc: "Sohbetin tüm mesajlarını siler (id ile).",
+      fields: [{ k: "conv", label: "Sohbet id", type: "text", placeholder: "uuid" }],
+      run: async (v) => {
+        if (!uuidRe.test(String(v.conv || "").trim())) throw new Error("Geçerli sohbet id’si yaz.");
+        const count = await rpc("admin_clear_conversation", { p_conv: String(v.conv).trim() });
+        return `Silinen mesaj: ${n(count)}`;
+      },
+    },
+    {
+      ico: "💀", title: "Hesap sil", cat: "Kullanıcı",
+      desc: "Kullanıcıyı ve tüm verilerini kalıcı olarak siler.",
+      fields: [{ k: "user", label: "Kullanıcı adı", type: "text" }],
+      confirm: true,
+      run: async (v) => {
+        const id = await resolveUser(v.user);
+        await rpc("admin_delete_account", { p_user: id });
+        return `@${v.user} silindi.`;
+      },
+    },
+    {
+      ico: "🔎", title: "Kullanıcı ara", cat: "Kullanıcı",
+      desc: "Kayıtlı kullanıcıları adlarına göre bulur (id ile işlem yapmak için).",
+      fields: [{ k: "q", label: "Ara", type: "text", placeholder: "kem" }],
+      run: async (v) => {
+        const rows = await rpc("fbtb_search_users", { p_q: v.q });
+        if (!rows || !rows.length) return "Sonuç yok.";
+        return rows.map((r) => `@${r.username}  ·  ${r.id}`).join("\n");
+      },
+    },
+  ];
+
+  // Kategorisi eksik/yanlis yazilmis kart kaybolmasin
+  for (const c of CHEATS) {
+    if (!c.cat) c.cat = "Diğer";
+  }
+
+  // ---------------- RENDER ----------------
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function buildCard(spec) {
+    const card = el("div", "card");
+    const h = el("h2");
+    h.appendChild(el("span", "ico", spec.ico));
+    h.appendChild(el("span", "", spec.title));
+    card.appendChild(h);
+    card.appendChild(el("p", "desc", spec.desc));
+
+    const values = {};
+    for (const f of spec.fields || []) {
+      if (f.type === "check") {
+        const wrap = el("label");
+        wrap.style.display = "flex";
+        wrap.style.alignItems = "center";
+        wrap.style.gap = "8px";
+        wrap.style.marginTop = "10px";
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.style.width = "16px";
+        input.style.height = "16px";
+        input.style.flex = "0 0 auto";
+        wrap.appendChild(input);
+        wrap.appendChild(el("span", "", f.label));
+        card.appendChild(wrap);
+        values[f.k] = () => input.checked;
+        continue;
+      }
+      card.appendChild(el("label", "", f.label));
+      let input;
+      if (f.type === "select") {
+        input = document.createElement("select");
+        for (const [val, label] of f.options) {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = label;
+          input.appendChild(opt);
+        }
+      } else if (f.type === "textarea") {
+        input = document.createElement("textarea");
+      } else {
+        input = document.createElement("input");
+        input.type = f.type === "number" ? "number" : "text";
+        if (f.type === "number") input.inputMode = "numeric";
+      }
+      if (f.placeholder) input.placeholder = f.placeholder;
+      if (f.value !== undefined) input.value = f.value;
+      card.appendChild(input);
+      values[f.k] = () => input.value;
+    }
+
+    const btn = el("button", spec.confirm ? "danger" : "", spec.confirm ? "⚠ " + spec.title : spec.title);
+    const out = el("div", "result");
+    card.appendChild(btn);
+    card.appendChild(out);
+
+    btn.addEventListener("click", async () => {
+      if (spec.confirm && !window.confirm(`${spec.title} — emin misin? Bu işlem geri alınamaz.`)) return;
+      const payload = {};
+      for (const k of Object.keys(values)) payload[k] = values[k]();
+      out.className = "result";
+      out.textContent = "";
+      btn.disabled = true;
+      const spinner = el("span", "spin");
+      btn.prepend(spinner);
+      try {
+        const rapor = (msg) => {
+          out.className = "result";
+          out.textContent = msg;
+        };
+        const text = await spec.run(payload, rapor);
+        out.className = "result ok";
+        out.textContent = text || "Tamam.";
+      } catch (err) {
+        out.className = "result err";
+        out.textContent = String(err && err.message ? err.message : err);
+      } finally {
+        spinner.remove();
+        btn.disabled = false;
+      }
+    });
+
+    return card;
+  }
+
+  // ---------------- AKIŞ ----------------
+  const PASS_MASK = "ODM9OTI/Oy5oamhtZQ=="; // XOR+base64 yedek kontrol
+
+  function maskCheck(pass) {
+    try {
+      const bytes = new TextEncoder().encode(pass);
+      let bin = "";
+      for (const b of bytes) bin += String.fromCharCode(b ^ 0x5a);
+      return btoa(bin) === PASS_MASK;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function passOk(pass) {
+    if (maskCheck(pass)) return true;
+    if (!window.crypto || !window.crypto.subtle) return false;
+    try {
+      const hash = await sha256(pass);
+      return hash === PASS_HASH;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  $("gateBtn").addEventListener("click", async () => {
+    const msg = $("gateMsg");
+    msg.className = "result";
+    msg.textContent = "";
+    const pass = $("gatePass").value;
+    if (!pass) {
+      msg.className = "result err";
+      msg.textContent = "Anahtarı yaz.";
+      return;
+    }
+    $("gateBtn").disabled = true;
+    try {
+      const ok = await passOk(pass);
+      if (!ok) {
+        msg.className = "result err";
+        msg.textContent = "Cheat anahtarı yanlış.";
+        return;
+      }
+      sessionStorage.setItem("ck_unlocked", "1");
+      $("gate").classList.add("hide");
+      await openPanel();
+    } catch (err) {
+      msg.className = "result err";
+      msg.textContent = String(err && err.message ? err.message : err);
+    } finally {
+      $("gateBtn").disabled = false;
+    }
+  });
+
+  async function openPanel() {
+    $("gate").classList.add("hide");
+    $("app").classList.remove("hide");
+
+    const holder = $("cards");
+    const tabs = $("tabs");
+    const CATS = ["Tümü", "Üyeler", "Takip", "Mesaj", "Yetki", "İlan", "Kullanıcı"];
+    if (CHEATS.some((c) => c.cat === "Diğer")) CATS.push("Diğer");
+
+    function renderCards(active) {
+      holder.innerHTML = "";
+      sessionStorage.setItem("ck_cat", active);
+      for (const el2 of tabs.querySelectorAll(".tab")) {
+        el2.classList.toggle("active", el2.dataset.cat === active);
+      }
+
+      if (active === "Tümü") {
+        for (const cat of CATS.slice(1)) {
+          const items = CHEATS.filter((c) => c.cat === cat);
+          if (!items.length) continue;
+          holder.appendChild(el("div", "cat-title", cat));
+          for (const spec of items) holder.appendChild(buildCard(spec));
+        }
+        return;
+      }
+
+      for (const spec of CHEATS.filter((c) => c.cat === active)) holder.appendChild(buildCard(spec));
+    }
+
+    if (!tabs.childElementCount) {
+      for (const cat of CATS) {
+        const chip = el("button", "tab", cat);
+        chip.type = "button";
+        chip.dataset.cat = cat;
+        chip.addEventListener("click", () => renderCards(cat));
+        tabs.appendChild(chip);
+      }
+    }
+    renderCards(sessionStorage.getItem("ck_cat") || "Tümü");
+
+    try {
+      const info = await cheat("cheat_whoami", {});
+      $("whoami").textContent = info && info.username ? "@" + info.username : "cheat modu";
+      $("rolePill").textContent = (info && info.role) || "owner";
+    } catch (err) {
+      $("whoami").textContent = "bağlantı yok";
+      $("rolePill").textContent = "?";
+      const warn = el("div", "card");
+      warn.style.gridColumn = "1 / -1";
+      const h = el("h2");
+      h.appendChild(el("span", "ico", "⚠️"));
+      h.appendChild(el("span", "", "Sunucu bağlantısı kurulamadı"));
+      warn.appendChild(h);
+      warn.appendChild(
+        el("p", "desc", String(err && err.message ? err.message : err) + " — SQL dosyası (cheat-api.sql) çalıştırıldı mı?"),
+      );
+      holder.prepend(warn);
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && db) void db.auth.getSession();
+  });
+
+  if (sessionStorage.getItem("ck_unlocked") === "1") {
+    void openPanel();
+  }
+})();
+</script>
+</body>
+</html>

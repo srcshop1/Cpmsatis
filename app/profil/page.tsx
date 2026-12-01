@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
+import { FramedAvatar } from "@/components/user-badge";
 import { useAuth } from "@/components/auth/auth-provider";
 import {
   CheckIcon,
@@ -18,6 +19,7 @@ import {
   UserIcon,
 } from "@/components/icons";
 import { Spinner } from "@/components/ui/spinner";
+import { FollowCard } from "@/components/follow-card";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { blobToDataUrl, prepareAvatar, storageErrorMessage } from "@/lib/image";
 import { MAX_USERNAME_LENGTH, validateUsername } from "@/lib/validation";
@@ -29,10 +31,22 @@ import {
   type ReviewAverages,
 } from "@/lib/sales";
 import { myStaffRole } from "@/lib/social";
-import { findFrame, frames, ownedFrames } from "@/lib/frames";
+import { loadResponseMinutes } from "@/lib/listings";
+import {
+  achievementFrames,
+  emptyFrameStats,
+  findFrame,
+  frameProgress,
+  isFrameUnlocked,
+  ownedFrames,
+  tagFrames,
+  type FrameStats,
+} from "@/lib/frames";
 import { StaffBadge, VerifiedBadge } from "@/components/user-badge";
+import { FrameRing } from "@/components/frame-ring";
 import { InstallAppButton } from "@/components/pwa";
 import { DeleteAccountDialog } from "@/components/account/delete-account-dialog";
+import { cooldownSeconds, registerSend } from "@/lib/otp";
 
 
 export default function ProfilePage() {
@@ -45,13 +59,14 @@ export default function ProfilePage() {
   const [usernameState, setUsernameState] = useState<"idle" | "saving" | "ok">("idle");
   const [usernameError, setUsernameError] = useState<string | null>(null);
 
-  const [password, setPassword] = useState("");
-  const [passwordConfirm, setPasswordConfirm] = useState("");
-  const [passwordState, setPasswordState] = useState<"idle" | "saving" | "ok">("idle");
+  const [passwordState, setPasswordState] = useState<"idle" | "saving" | "sent">("idle");
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordWait, setPasswordWait] = useState(0);
 
   const [tags, setTags] = useState<string[]>([]);
   const [grantedFrames, setGrantedFrames] = useState<string[]>([]);
+  const [frameStats, setFrameStats] = useState<FrameStats>(emptyFrameStats);
+  const [frameCat, setFrameCat] = useState<"tag" | "achievement">("tag");
   const [role, setRole] = useState<string | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [averages, setAverages] = useState<ReviewAverages | null>(null);
@@ -101,6 +116,44 @@ export default function ProfilePage() {
         setReviews(rows);
         setAverages(averageReviews(rows));
       }
+
+      // Başarı çerçeveleri için istatistikler
+      const [profileRes, listingRes, minutes] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("rating, review_count, sales_count, created_at")
+          .eq("id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("listings")
+          .select("id, status, view_count, favorite_count")
+          .eq("seller_id", user.id),
+        loadResponseMinutes(supabase, user.id),
+      ]);
+
+      if (cancelled) return;
+
+      const profileRow = profileRes.data as
+        | { rating: number | null; review_count: number | null; sales_count: number | null; created_at: string }
+        | null;
+      const listingRows = (listingRes.data ?? []) as unknown as {
+        status: string | null;
+        view_count: number | null;
+        favorite_count: number | null;
+      }[];
+
+      setFrameStats({
+        reviews: Number(profileRow?.review_count ?? rows.length ?? 0),
+        rating: Number(profileRow?.rating ?? 0),
+        sales: Number(profileRow?.sales_count ?? 0),
+        responseMinutes: minutes,
+        memberDays: profileRow?.created_at
+          ? Math.floor((Date.now() - new Date(profileRow.created_at).getTime()) / 86400000)
+          : 0,
+        listings: listingRows.filter((row) => row.status === "active").length,
+        views: listingRows.reduce((sum, row) => sum + Number(row.view_count ?? 0), 0),
+        favorites: listingRows.reduce((sum, row) => sum + Number(row.favorite_count ?? 0), 0),
+      });
     };
 
     void load();
@@ -177,13 +230,24 @@ export default function ProfilePage() {
   async function equipFrame(slug: string) {
     if (!supabase || !user) return;
     setFrameBusy(slug);
-    const { error } = await supabase
-      .from("profiles")
-      .update({ equipped_frame: slug })
-      .eq("id", user.id);
+    let { error } = await supabase.rpc("set_frame", { p_frame: slug });
+
+    if (error && /could not find the function|schema cache/i.test(error.message)) {
+      const direct = await supabase
+        .from("profiles")
+        .update({ equipped_frame: slug })
+        .eq("id", user.id);
+      error = direct.error;
+    }
+
     setFrameBusy(null);
     if (error) {
-      setNotice("Çerçeve seçilemedi.");
+      console.error("[cerceve-sec]", error.message);
+      setNotice(
+        /[çğıöşüÇĞİÖŞÜ]/.test(error.message)
+          ? error.message
+          : "Çerçeve seçilemedi. Sayfayı yenileyip tekrar dene.",
+      );
       return;
     }
     await refreshUser();
@@ -245,30 +309,50 @@ export default function ProfilePage() {
     setTimeout(() => setUsernameState("idle"), 2000);
   }
 
-  async function savePassword() {
+  /** Şifre değiştirme bağlantısı gönderir (şifremi unuttum ile aynı akış). */
+  async function sendPasswordLink() {
+    if (!supabase || !user) return;
     setPasswordError(null);
-    if (password.length < 6) {
-      setPasswordError("Şifre en az 6 karakter olmalı.");
+
+    const email = user.email;
+    const waitSeconds = cooldownSeconds("password", email);
+    if (waitSeconds > 0) {
+      setPasswordWait(waitSeconds);
+      setPasswordError(
+        `Çok sık deneme. ${waitSeconds < 60 ? `${waitSeconds} saniye` : `${Math.ceil(waitSeconds / 60)} dakika`} sonra tekrar dene.`,
+      );
       return;
     }
-    if (password !== passwordConfirm) {
-      setPasswordError("Şifreler birbiriyle uyuşmuyor.");
-      return;
-    }
-    if (!supabase) return;
 
     setPasswordState("saving");
-    const { error } = await supabase.auth.updateUser({ password });
+    const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}${base}/sifre-yenile/`,
+    });
+
     if (error) {
       setPasswordState("idle");
-      setPasswordError("Şifre güncellenemedi, tekrar dene.");
+      setPasswordError(
+        /rate limit|too many/i.test(error.message)
+          ? "Çok fazla bağlantı istendi. Bir süre bekleyip tekrar dene."
+          : `Bağlantı gönderilemedi: ${error.message}`,
+      );
       return;
     }
-    setPassword("");
-    setPasswordConfirm("");
-    setPasswordState("ok");
-    setTimeout(() => setPasswordState("idle"), 2500);
+
+    const lock = registerSend("password", email);
+    setPasswordWait(lock > 0 ? lock : cooldownSeconds("password", email));
+    setPasswordState("sent");
   }
+
+  // Bağlantı gönderimi için geri sayım
+  useEffect(() => {
+    if (passwordWait <= 0) return;
+    const timer = window.setInterval(() => {
+      setPasswordWait((value) => (value <= 1 ? 0 : value - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [passwordWait]);
 
   async function handleSignOut() {
     await signOut();
@@ -335,15 +419,17 @@ export default function ProfilePage() {
         <UserIcon width={16} height={16} /> Profiliniz
       </Link>
 
+      <div className="mt-3">
+        <FollowCard userId={user.id} />
+      </div>
+
       {/* Kimlik kartı */}
       <div className="mt-4 card relative overflow-hidden p-5">
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-accent/10 blur-3xl" />
         <div className="relative flex items-center gap-4">
           <div className="relative">
-            <span
-              className={`grid h-16 w-16 place-items-center overflow-hidden rounded-2xl bg-gradient-to-br ${activeFrame.tone} p-[2px]`}
-            >
-              <span className="grid h-full w-full place-items-center overflow-hidden rounded-[14px] bg-ink text-2xl font-extrabold text-text">
+            <FrameRing frame={activeFrame.slug} size={64} rounded="rounded-2xl">
+              <span className="grid h-full w-full place-items-center overflow-hidden text-2xl font-extrabold text-text">
                 {user.avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={user.avatarUrl} alt="" className="h-full w-full object-cover" />
@@ -351,7 +437,7 @@ export default function ProfilePage() {
                   user.username.charAt(0).toUpperCase()
                 )}
               </span>
-            </span>
+            </FrameRing>
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
@@ -442,6 +528,13 @@ export default function ProfilePage() {
           {reviews.slice(0, 5).map((review) => (
             <div key={review.id} className="rounded-xl border border-line-soft bg-white/3 p-3">
               <div className="flex items-center gap-2">
+                <FramedAvatar
+                  src={review.reviewer?.avatar_url}
+                  username={review.reviewer?.username}
+                  frame={review.reviewer?.equipped_frame}
+                  size={26}
+                  rounded="rounded-full"
+                />
                 <span className="text-[0.75rem] font-semibold">
                   @{review.reviewer?.username ?? "alıcı"}
                 </span>
@@ -548,39 +641,36 @@ export default function ProfilePage() {
         <h2 className="flex items-center gap-2 text-sm font-bold">
           <LockIcon width={16} height={16} className="text-accent" /> Şifre Değiştir
         </h2>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <input
-            type="password"
-            className="field"
-            placeholder="Yeni şifre"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="new-password"
-            aria-label="Yeni şifre"
-          />
-          <input
-            type="password"
-            className="field"
-            placeholder="Yeni şifre (tekrar)"
-            value={passwordConfirm}
-            onChange={(event) => setPasswordConfirm(event.target.value)}
-            autoComplete="new-password"
-            aria-label="Yeni şifre tekrar"
-          />
-        </div>
+        <p className="mt-2 text-[0.78rem] leading-relaxed text-muted-2">
+          E-posta adresine bir bağlantı göndereceğiz. Bağlantıya tıklayıp yeni şifreni
+          belirleyeceksin. Bağlantı 1 saat geçerlidir ve bir kez kullanılabilir.
+        </p>
+        <p className="mt-2 text-[0.75rem] text-muted">
+          Gönderilecek adres: <b className="text-text">{user.email}</b>
+        </p>
+
         {passwordError && <p className="mt-2 text-xs text-danger">{passwordError}</p>}
-        {passwordState === "ok" && (
-          <p className="mt-2 inline-flex items-center gap-1 text-xs text-mint">
-            <CheckIcon width={13} height={13} /> Şifren güncellendi.
+
+        {passwordState === "sent" && (
+          <p className="mt-2 inline-flex items-start gap-1 text-xs leading-relaxed text-mint">
+            <CheckIcon width={13} height={13} /> Bağlantı gönderildi. Gelen kutunu ve spam
+            klasörünü kontrol et.
           </p>
         )}
+
         <button
           type="button"
-          onClick={savePassword}
-          disabled={passwordState === "saving"}
-          className="btn btn-ghost mt-3 h-10 px-4 text-sm"
+          onClick={sendPasswordLink}
+          disabled={passwordState === "saving" || passwordWait > 0}
+          className="btn btn-ghost mt-3 h-10 px-4 text-sm disabled:opacity-60"
         >
-          {passwordState === "saving" ? <Spinner /> : "Şifreyi Güncelle"}
+          {passwordState === "saving" ? (
+            <Spinner />
+          ) : passwordWait > 0 ? (
+            `Tekrar gönder: ${passwordWait < 60 ? `${passwordWait} sn` : `${Math.ceil(passwordWait / 60)} dk`}`
+          ) : (
+            "Şifre değiştirme bağlantısı gönder"
+          )}
         </button>
       </section>
 
@@ -601,49 +691,144 @@ export default function ProfilePage() {
       <section className="mt-4 card p-5">
         <h2 className="text-sm font-bold">Çerçeveler</h2>
         <p className="mt-1 text-[0.7rem] text-muted-2">
-          Sahip olduğun çerçeveyi seç. Kurucu/mod çerçeveleri yetkili tarafından verilir.
+          Beğendiğin çerçeveyi seç. Kilitli çerçeveler hedefine ulaşınca açılır.
         </p>
-        <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
-          {frames.map((frame) => {
-            const unlocked = owned.has(frame.needs) || frame.needs === "member";
-            const isActive = (user.frame ?? "member") === frame.slug;
-            return (
-              <button
-                key={frame.slug}
-                type="button"
-                disabled={frameBusy === frame.slug}
-                onClick={() => {
-                  if (!unlocked) {
-                    setNotice(`Bu çerçeve kilitli. ${frame.hint}.`);
-                    return;
-                  }
-                  void equipFrame(frame.slug);
-                }}
-                className={`flex flex-col items-center gap-1.5 rounded-xl border p-2 transition ${
-                  isActive
-                    ? "border-accent/60 bg-accent/10"
-                    : unlocked
-                      ? "border-line-soft bg-white/3 hover:border-line"
-                      : "border-line-soft bg-white/2 opacity-45"
-                }`}
-                title={unlocked ? `${frame.name} çerçevesini seç` : frame.hint}
-              >
-                <span
-                  className={`grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br ${frame.tone} p-[2px]`}
-                >
-                  <span className="grid h-full w-full place-items-center rounded-full bg-ink text-[0.7rem] font-bold text-text">
-                    {frame.name.charAt(0)}
-                  </span>
-                </span>
-                <span className="text-center text-[0.6rem] leading-tight text-muted">
-                  {frame.name}
-                </span>
-                {isActive && <span className="text-[0.55rem] font-semibold text-accent">aktif</span>}
-                {!unlocked && <span className="text-[0.55rem] text-muted-2">kilitli</span>}
-              </button>
-            );
-          })}
+
+        <div className="mt-3 grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setFrameCat("tag")}
+            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl border text-[0.72rem] font-semibold transition ${
+              frameCat === "tag"
+                ? "border-accent/50 bg-accent/12 text-accent"
+                : "border-line bg-white/4 text-muted"
+            }`}
+          >
+            <ShieldIcon width={13} height={13} /> Tag Çerçeveleri
+          </button>
+          <button
+            type="button"
+            onClick={() => setFrameCat("achievement")}
+            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl border text-[0.72rem] font-semibold transition ${
+              frameCat === "achievement"
+                ? "border-accent/50 bg-accent/12 text-accent"
+                : "border-line bg-white/4 text-muted"
+            }`}
+          >
+            <StarIcon width={13} height={13} /> Başarı Çerçeveleri
+          </button>
         </div>
+
+        {frameCat === "tag" ? (
+          <>
+            <p className="mt-2 text-[0.62rem] text-muted-2">
+              Rozet ve yetkilere bağlı çerçeveler. En üstün olanlar VIP, Moderatör ve Kurucu.
+            </p>
+            <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {tagFrames.map((frame) => {
+                const unlocked = owned.has(frame.needs) || frame.needs === "member";
+                const isActive = (user.frame ?? "member") === frame.slug;
+                return (
+                  <button
+                    key={frame.slug}
+                    type="button"
+                    disabled={frameBusy === frame.slug}
+                    onClick={() => {
+                      if (!unlocked) {
+                        setNotice(`Bu çerçeve kilitli. ${frame.hint}.`);
+                        return;
+                      }
+                      void equipFrame(frame.slug);
+                    }}
+                    className={`flex flex-col items-center gap-1.5 rounded-xl border p-2 transition ${
+                      isActive
+                        ? "border-accent/60 bg-accent/10"
+                        : unlocked
+                          ? "border-line-soft bg-white/3 hover:border-line"
+                          : "border-line-soft bg-white/2 opacity-45"
+                    }`}
+                    title={unlocked ? `${frame.name} çerçevesini seç` : frame.hint}
+                  >
+                    <FrameRing frame={frame.slug} size={40} rounded="rounded-full">
+                      <span className="text-[0.7rem] font-bold text-text">
+                        {frame.name.charAt(0)}
+                      </span>
+                    </FrameRing>
+                    <span className="text-center text-[0.6rem] leading-tight text-muted">
+                      {frame.name}
+                    </span>
+                    <span className="text-center text-[0.5rem] leading-tight text-muted-2">
+                      {frame.hint}
+                    </span>
+                    {isActive && (
+                      <span className="text-[0.55rem] font-semibold text-accent">aktif</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 text-[0.62rem] text-muted-2">
+              Başarılarınla açılır. Kilitli olanlarda hedefine ne kadar kaldığı yazar.
+            </p>
+            <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
+              {achievementFrames.map((frame) => {
+                const earned = isFrameUnlocked(frame, frameStats);
+                const gifted = grantedFrames.includes(frame.slug);
+                const unlocked = earned || gifted;
+                const isActive = (user.frame ?? "member") === frame.slug;
+                const progress = unlocked ? null : frameProgress(frame, frameStats);
+                return (
+                  <button
+                    key={frame.slug}
+                    type="button"
+                    disabled={frameBusy === frame.slug}
+                    onClick={() => {
+                      if (!unlocked) {
+                        setNotice(`Bu çerçeve kilitli. ${frame.hint}.`);
+                        return;
+                      }
+                      void equipFrame(frame.slug);
+                    }}
+                    className={`flex flex-col items-center gap-1.5 rounded-xl border p-2 transition ${
+                      isActive
+                        ? "border-accent/60 bg-accent/10"
+                        : unlocked
+                          ? "border-line-soft bg-white/3 hover:border-line"
+                          : "border-line-soft bg-white/2 opacity-60"
+                    }`}
+                    title={unlocked ? `${frame.name} çerçevesini seç` : frame.hint}
+                  >
+                    <FrameRing frame={frame.slug} size={40} rounded="rounded-full">
+                      <span className="text-[0.7rem] font-bold text-text">
+                        {frame.name.charAt(0)}
+                      </span>
+                    </FrameRing>
+                    <span className="text-center text-[0.58rem] leading-tight text-muted">
+                      {frame.name}
+                    </span>
+                    <span className="text-center text-[0.5rem] leading-tight text-muted-2">
+                      {frame.hint}
+                    </span>
+                    {gifted && !earned && (
+                      <span className="text-[0.5rem] font-semibold text-mint">hediye</span>
+                    )}
+                    {isActive && (
+                      <span className="text-[0.55rem] font-semibold text-accent">aktif</span>
+                    )}
+                    {!unlocked && progress && (
+                      <span className="text-center text-[0.5rem] leading-tight text-[#ffb057]">
+                        {progress}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
       </section>
 
       <button
@@ -664,6 +849,7 @@ export default function ProfilePage() {
 
       <DeleteAccountDialog
         open={deleteOpen}
+        hasPassword={user.providers ? user.providers.includes("email") : true}
         email={user.email}
         onClose={() => setDeleteOpen(false)}
         onDeleted={() => {

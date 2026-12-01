@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { BottomNav } from "@/components/bottom-nav";
 import { CtaBand } from "@/components/home/cta-band";
+import { Disclaimer } from "@/components/disclaimer";
 import { HomeShowcase } from "@/components/home/showcase";
+import { StaffShowcase } from "@/components/home/staff-showcase";
 import { SiteHeader } from "@/components/site-header";
 import {
   ArrowRightIcon,
@@ -16,6 +18,8 @@ import {
   UserIcon,
 } from "@/components/icons";
 import { listingCategories } from "@/lib/catalog";
+
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
 export default function HomePage() {
   return (
@@ -49,7 +53,7 @@ export default function HomePage() {
                 </p>
 
                 <form
-                  action="/ilanlar"
+                  action={`${BASE}/ilanlar`}
                   className="mt-7 flex items-center gap-2 rounded-2xl border border-line bg-surface/90 p-1.5 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.9)] backdrop-blur"
                 >
                   <span className="pl-2.5 text-muted-2">
@@ -136,6 +140,8 @@ export default function HomePage() {
               </div>
             </div>
           </section>
+
+          <StaffShowcase />
 
           <HomeShowcase />
 
@@ -266,6 +272,10 @@ export default function HomePage() {
           {/* CTA */}
           <section className="mx-auto w-full max-w-6xl px-4 py-10 pb-16">
             <CtaBand />
+          </section>
+
+          <section className="mx-auto w-full max-w-6xl px-4 pb-12">
+            <Disclaimer />
           </section>
         </main>
 

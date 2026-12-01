@@ -1,11 +1,14 @@
 "use client";
 
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH || "";
+
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { useAuth } from "@/components/auth/auth-provider";
 import { ListingCard } from "@/components/listing-card";
+import { loadShowcaseIds } from "@/lib/showcase";
 import {
   BoltIcon,
   CheckIcon,
@@ -16,7 +19,13 @@ import {
   XIcon,
 } from "@/components/icons";
 import { MAX_LISTING_PRICE, listingCategories } from "@/lib/catalog";
-import { expireListings, fetchListings, touchLastSeen, type Listing } from "@/lib/listings";
+import {
+  expireListings,
+  fetchListings,
+  purgeExpiredListings,
+  touchLastSeen,
+  type Listing,
+} from "@/lib/listings";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Filters = {
@@ -53,6 +62,7 @@ export function ListingsClient() {
   const [listings, setListings] = useState<Listing[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
 
   const query = (searchParams.get("q") ?? "").trim();
   const filtersKey = searchParams.toString();
@@ -84,6 +94,9 @@ export function ListingsClient() {
     const load = async () => {
       // 15 günü dolan ilanları gizle
       await expireListings(supabase);
+      await purgeExpiredListings(supabase);
+      // Süresi dolmak üzere olan ilanların sahiplerine hatırlatma bırak
+      await supabase.rpc("notify_expiring_listings");
 
       const { listings: rows, error } = await fetchListings(supabase, {
         query: (new URLSearchParams(filtersKey).get("q") ?? "").trim(),
@@ -95,7 +108,9 @@ export function ListingsClient() {
         verifiedOnly: parsed.verified,
       });
 
+      const picks = await loadShowcaseIds(supabase);
       if (cancelled) return;
+      setPickedIds(picks);
       if (error) {
         setLoadState("error");
         setLoadError(error);
@@ -178,7 +193,7 @@ export function ListingsClient() {
       {/* Arama + filtre */}
       <div className="mt-4 flex items-center gap-2">
         <form
-          action="/ilanlar"
+          action={`${BASE}/ilanlar`}
           onSubmit={(event) => {
             event.preventDefault();
             router.push(buildQuery(filters, search));
@@ -244,7 +259,7 @@ export function ListingsClient() {
           })}
           {(filters.min || filters.max) && (
             <span className="chip chip-active px-2.5 py-1 text-[0.72rem]">
-              {filters.min || "0"} – {filters.max || "50.000.000"} TL
+              {filters.min || "0"} – {filters.max || "50.000.000"} CPM
             </span>
           )}
           {filters.online && (
@@ -324,7 +339,7 @@ export function ListingsClient() {
         {loadState === "ready" && listings.length > 0 && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {listings.map((listing) => (
-              <ListingCard key={listing.id} listing={listing} />
+              <ListingCard key={listing.id} listing={listing} picked={pickedIds.includes(listing.id)} />
             ))}
           </div>
         )}
@@ -427,7 +442,7 @@ export function ListingsClient() {
                   />
                 </div>
                 <p className="mt-1.5 text-[0.68rem] text-muted-2">
-                  En fazla {MAX_LISTING_PRICE.toLocaleString("tr-TR")} TL
+                  En fazla {MAX_LISTING_PRICE.toLocaleString("tr-TR")} CPM
                 </p>
               </div>
 

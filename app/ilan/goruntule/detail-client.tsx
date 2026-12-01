@@ -25,12 +25,14 @@ import {
 } from "@/components/icons";
 import { ListingCard } from "@/components/listing-card";
 import { Price } from "@/components/price";
+import { ImageViewer } from "@/components/image-viewer";
 import { formatPriceLabel } from "@/lib/catalog";
 import {
   LISTING_LIFETIME_DAYS,
   LISTINGS_TABLE,
   categoryLabel,
   daysLeft,
+  isExpired,
   isListingFavorited,
   listingExpiresAt,
   loadListingCounters,
@@ -45,7 +47,7 @@ import {
   type Listing,
   type ListingSeller,
 } from "@/lib/listings";
-import { FramedAvatar, StaffBadge, TagBadge, VerifiedBadge } from "@/components/user-badge";
+import { FramedAvatar, ProfileTagList } from "@/components/user-badge";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { averageReviews, loadReviews, type Review, type ReviewAverages } from "@/lib/sales";
@@ -97,6 +99,7 @@ export function ListingDetailClient() {
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
+  const [viewerOpen, setViewerOpen] = useState(false);
 
   const [contactOpen, setContactOpen] = useState(false);
   const [contactText, setContactText] = useState("Merhaba, bu ilan hâlâ satılık mı?");
@@ -117,6 +120,7 @@ export function ListingDetailClient() {
   const [favorited, setFavorited] = useState(false);
   const [favBusy, setFavBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [idCopied, setIdCopied] = useState(false);
   const [related, setRelated] = useState<Listing[]>([]);
   const [responseMinutes, setResponseMinutes] = useState<number | null>(null);
   const [sellerListings, setSellerListings] = useState<Listing[]>([]);
@@ -185,7 +189,7 @@ export function ListingDetailClient() {
 
       // Görüntülenme: sahibi hariç, aynı kişi 6 saatte bir sayılır
       if (user?.id !== detail.seller_id) {
-        void registerListingView(supabase, detail.id).then((total) => {
+        void registerListingView(supabase, detail.id, user?.id ?? null).then((total) => {
           if (!cancelled && total !== null) setViews(total);
         });
       } else {
@@ -302,8 +306,19 @@ export function ListingDetailClient() {
 
   function shareOnWhatsApp() {
     if (!listing) return;
-    const text = `${listing.title} · ${formatPriceLabel(listing.price)}\n${listingUrl()}`;
+    const text = `${listing.title}\n${listingUrl()}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  }
+
+  async function copyListingId() {
+    if (!listing) return;
+    try {
+      await navigator.clipboard.writeText(listing.id);
+      setIdCopied(true);
+      window.setTimeout(() => setIdCopied(false), 1800);
+    } catch {
+      setNotice("İlan ID'si kopyalanamadı.");
+    }
   }
 
   async function copyLink() {
@@ -377,20 +392,29 @@ export function ListingDetailClient() {
     if (!supabase || !user || !listing) return;
     setFeaturedBusy(true);
     setNotice(null);
-    const { error: requestError } = await supabase.from("featured_requests").insert({
-      listing_id: listing.id,
-      seller_id: user.id,
-      days: featuredDays,
+    const { error: requestError } = await supabase.rpc("request_featured", {
+      p_listing: listing.id,
+      p_days: featuredDays,
     });
     setFeaturedBusy(false);
     setFeaturedOpen(false);
     if (requestError) {
-      setNotice("Talep gönderilemedi. Lütfen tekrar dene.");
+      const text = requestError.message ?? "";
+      // Sunucu kuralı Türkçe anlatıyorsa onu göster, yoksa genel mesaj
+      setNotice(
+        /[çğıöşüÇĞİÖŞÜ]/.test(text) && !/could not find|schema cache|function/i.test(text)
+          ? text
+          : "Talep gönderilemedi. Lütfen tekrar dene.",
+      );
       return;
     }
     setFeaturedPending(true);
     setNotice("Öne çıkarma talebin yetkiliye gönderildi. Onaylanınca ilan öne çıkar.");
   }
+
+  const canRenew = Boolean(
+    listing && (isExpired(listing.created_at) || daysLeft(listing.created_at) <= 1),
+  );
 
   async function renew() {
     if (!supabase || !listing) return;
@@ -489,12 +513,19 @@ export function ListingDetailClient() {
           >
             <div className="relative">
               {listing.images && listing.images.length > 0 ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={listing.images[index]}
-                  alt={listing.title}
-                  className="max-h-[520px] w-full object-contain"
-                />
+                <button
+                  type="button"
+                  onClick={() => setViewerOpen(true)}
+                  className="block w-full"
+                  aria-label="Görseli tam ekran aç"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={listing.images[index]}
+                    alt={listing.title}
+                    className="max-h-[520px] w-full object-contain"
+                  />
+                </button>
               ) : (
                 <div className="grid aspect-square w-full place-items-center text-4xl text-muted-2">
                   🖼️
@@ -572,7 +603,7 @@ export function ListingDetailClient() {
                     </span>
                   ))}
                 </span>
-                <h1 className="mt-2 text-lg font-extrabold leading-snug sm:text-xl">
+                <h1 className="selectable mt-2 text-lg font-extrabold leading-snug sm:text-xl">
                   {listing.title}
                 </h1>
               </div>
@@ -613,7 +644,8 @@ export function ListingDetailClient() {
                 {listingExpiresAt(listing.created_at).toLocaleDateString("tr-TR")} tarihinde kalkar
               </span>
               <span className="inline-flex items-center gap-1">
-                <EyeIcon width={12} height={12} /> {views} görüntülenme
+                <EyeIcon width={12} height={12} />
+                {views > 0 ? `${views} kişi baktı` : "Henüz görüntülenme yok"}
               </span>
               <span className="inline-flex items-center gap-1">
                 <HeartIcon width={12} height={12} /> {favorites} favori
@@ -649,6 +681,15 @@ export function ListingDetailClient() {
                   {copied ? <CheckIcon width={15} height={15} /> : <CopyIcon width={15} height={15} />}
                 {copied ? "Kopyalandı" : "Link"}
               </button>
+                <button
+                  type="button"
+                  title={`İlan ID: ${listing.id}`}
+                  onClick={() => void copyListingId()}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-white/4 px-3 text-[0.75rem] font-semibold text-muted transition hover:text-text"
+                >
+                  {idCopied ? <CheckIcon width={15} height={15} /> : <span className="font-mono text-[0.72rem]">#</span>}
+                  {idCopied ? "Kopyalandı" : "ID"}
+                </button>
             </div>
           </div>
 
@@ -664,19 +705,18 @@ export function ListingDetailClient() {
               <div className="min-w-0 flex-1">
                 <Link
                   href={`/satici?id=${listing.seller_id}`}
-                  className="block truncate text-[0.95rem] font-bold hover:text-accent"
+                  className="selectable block truncate text-[0.95rem] font-bold hover:text-accent"
                 >
                   @{seller?.username ?? "satıcı"}
                 </Link>
 
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  {seller?.verified_seller && <VerifiedBadge small />}
-                  {sellerTags
-                    .filter((tag) => tag === "vip" || tag === "premium")
-                    .map((tag) => (
-                      <TagBadge key={tag} tag={tag} small />
-                    ))}
-                  {seller?.staff_tag && <StaffBadge tag={seller.staff_tag} small />}
+                  <ProfileTagList
+                    staffTag={seller?.staff_tag}
+                    verifiedSeller={seller?.verified_seller}
+                    tags={sellerTags}
+                    small
+                  />
                 </div>
 
                 <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.68rem] text-muted-2">
@@ -742,10 +782,22 @@ export function ListingDetailClient() {
                 <button
                   type="button"
                   onClick={renew}
-                  disabled={sending}
-                  className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-white/4 text-sm font-semibold text-muted transition hover:text-text disabled:opacity-60"
+                  disabled={sending || !canRenew}
+                  title={
+                    canRenew
+                      ? `İlanı ${LISTING_LIFETIME_DAYS} gün daha yayında tut`
+                      : "İlanın süresi dolmadan yenilenemez. Son 1 gün kaldığında yenileyebilirsin."
+                  }
+                  className={`flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border text-sm font-semibold transition disabled:opacity-45 ${
+                    canRenew
+                      ? "border-accent/40 bg-accent/10 text-accent hover:bg-accent/20"
+                      : "border-line bg-white/4 text-muted-2"
+                  }`}
                 >
-                  <ClockIcon width={15} height={15} /> İlanı Yenile ({LISTING_LIFETIME_DAYS} gün)
+                  <ClockIcon width={15} height={15} />
+                  {canRenew
+                    ? `İlanı Yenile (${LISTING_LIFETIME_DAYS} gün)`
+                    : `Yenileme ${daysLeft(listing.created_at) - 1} gün sonra açılır`}
                 </button>
                 <button
                   type="button"
@@ -776,7 +828,7 @@ export function ListingDetailClient() {
             <h2 className="text-sm font-bold">Açıklama</h2>
             {listing.description_html ? (
               <div
-                className="mt-2 text-[0.85rem] leading-relaxed text-muted [&_b]:text-text [&_strong]:text-text"
+                className="selectable mt-2 text-[0.85rem] leading-relaxed text-muted [&_b]:text-text [&_strong]:text-text"
                 dangerouslySetInnerHTML={{ __html: sanitizeHtml(listing.description_html) }}
               />
             ) : (
@@ -926,25 +978,31 @@ export function ListingDetailClient() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={shareOnWhatsApp}
-                className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-mint/40 bg-mint/10 text-[0.75rem] font-semibold text-mint transition hover:bg-mint/20"
-              >
-                <ShareIcon width={15} height={15} /> WhatsApp'ta paylaş
-              </button>
-              <button
-                type="button"
-                onClick={() => void copyLink()}
-                className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-line bg-white/4 text-[0.75rem] font-semibold text-muted transition hover:text-text"
-              >
-                {copied ? <CheckIcon width={15} height={15} /> : <CopyIcon width={15} height={15} />}
-              {copied ? "Link kopyalandı" : "Linki kopyala"}
-            </button>
-          </div>
         </div>
       )}
+
+      {viewerOpen && listing && (listing.images?.length ?? 0) > 0
+        ? (() => {
+            const gallery = listing.images ?? [];
+            return (
+              <ImageViewer
+                src={gallery[index]}
+                alt={listing.title}
+                onClose={() => setViewerOpen(false)}
+                onPrev={
+                  gallery.length > 1
+                    ? () => setIndex((prev) => (prev === 0 ? gallery.length - 1 : prev - 1))
+                    : undefined
+                }
+                onNext={
+                  gallery.length > 1
+                    ? () => setIndex((prev) => (prev === gallery.length - 1 ? 0 : prev + 1))
+                    : undefined
+                }
+              />
+            );
+          })()
+        : null}
 
       {featuredOpen && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center">
@@ -1039,7 +1097,7 @@ export function ListingDetailClient() {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={listing.images[0]} alt="" className="h-11 w-11 rounded-lg object-cover" />
                 <div className="min-w-0">
-                  <p className="truncate text-[0.78rem] font-semibold">{listing.title}</p>
+                  <p className="selectable truncate text-[0.78rem] font-semibold">{listing.title}</p>
                   <p className="text-[0.68rem] text-muted-2"><Price value={listing.price} iconSize={11} /></p>
                 </div>
               </div>

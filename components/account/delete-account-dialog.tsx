@@ -2,17 +2,20 @@
 
 import { useEffect, useState } from "react";
 import { Spinner } from "@/components/ui/spinner";
+import { cooldownSeconds, registerSend } from "@/lib/otp";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 /** Hesabı silme: şifre + şifre tekrarı doğruysa hesap kalıcı olarak silinir */
 export function DeleteAccountDialog({
   open,
   email,
+  hasPassword = true,
   onClose,
   onDeleted,
 }: {
   open: boolean;
   email: string;
+  hasPassword?: boolean;
   onClose: () => void;
   onDeleted: () => void;
 }) {
@@ -21,6 +24,8 @@ export function DeleteAccountDialog({
   const [second, setSecond] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [linkSent, setLinkSent] = useState(false);
+  const [wait, setWait] = useState(0);
 
   useEffect(() => {
     if (open) {
@@ -28,10 +33,39 @@ export function DeleteAccountDialog({
       setSecond("");
       setError(null);
       setBusy(false);
+      setLinkSent(false);
+      setWait(0);
     }
   }, [open]);
 
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = window.setInterval(() => {
+      setWait((value) => (value <= 1 ? 0 : value - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [wait]);
+
   if (!open) return null;
+
+  /** Google ile açılmış hesap: doğrulama için Google'a gönderir. */
+  async function verifyWithGoogle() {
+    if (!supabase) return;
+    setBusy(true);
+    setError(null);
+    const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}${base}/hesap-sil/`,
+        queryParams: { prompt: "select_account" },
+      },
+    });
+    if (oauthError) {
+      setBusy(false);
+      setError(`Google bağlantısı açılamadı: ${oauthError.message}`);
+    }
+  }
 
   async function handleDelete() {
     if (busy) return;
@@ -58,18 +92,40 @@ export function DeleteAccountDialog({
       return;
     }
 
-    const { error: deleteError } = await supabase.rpc("delete_my_account");
-    if (deleteError) {
+    // Şifre doğru: hesap silme bağlantısı gönder
+    const waitSeconds = cooldownSeconds("delete", email);
+    if (waitSeconds > 0) {
       setBusy(false);
+      setWait(waitSeconds);
       setError(
-        /could not find the function|schema cache/i.test(deleteError.message)
-          ? "Hesap silme şu an kapalı, birazdan tekrar dene."
-          : "Hesap silinemedi, tekrar dene.",
+        `Çok sık deneme. ${waitSeconds < 60 ? `${waitSeconds} saniye` : `${Math.ceil(waitSeconds / 60)} dakika`} sonra tekrar dene.`,
       );
       return;
     }
 
-    onDeleted();
+    const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
+    const { error: linkError } = await supabase.auth.signInWithOtp({
+      email,
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: `${window.location.origin}${base}/hesap-sil/`,
+      },
+    });
+
+    setBusy(false);
+
+    if (linkError) {
+      setError(
+        /rate limit|too many/i.test(linkError.message)
+          ? "Çok fazla bağlantı istendi. Bir süre bekleyip tekrar dene."
+          : `Bağlantı gönderilemedi: ${linkError.message}`,
+      );
+      return;
+    }
+
+    const lock = registerSend("delete", email);
+    setWait(lock > 0 ? lock : cooldownSeconds("delete", email));
+    setLinkSent(true);
   }
 
   return (
@@ -88,7 +144,9 @@ export function DeleteAccountDialog({
           geri alınamaz.
         </p>
 
-        <label className="mt-3 block text-[0.7rem] font-semibold text-muted">Şifren</label>
+        {hasPassword ? (
+          <>
+            <label className="mt-3 block text-[0.7rem] font-semibold text-muted">Şifren</label>
         <input
           className="field mt-1 h-10 text-[0.8rem]"
           type="password"
@@ -108,21 +166,73 @@ export function DeleteAccountDialog({
           placeholder="Şifreni bir daha yaz"
         />
 
+          </>
+        ) : (
+          <div className="mt-3 rounded-xl border border-line bg-white/4 px-3 py-2.5">
+            <p className="text-[0.72rem] leading-relaxed text-muted">
+              Bu hesap <b className="text-text">Google ile</b> açıldı, şifresi yok. Onay için Google
+              hesabınla giriş yapman yeterli.
+            </p>
+          </div>
+        )}
+
         {error && <p className="mt-2 text-[0.7rem] text-[#ffb3bb]">{error}</p>}
 
-        <div className="mt-4 flex gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className="btn btn-ghost h-10 flex-1 text-sm">
-            Vazgeç
-          </button>
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={busy}
-            className="btn h-10 flex-1 bg-danger/90 text-sm font-semibold text-white transition hover:bg-danger disabled:opacity-60"
-          >
-            {busy ? <Spinner /> : "Hesabımı sil"}
-          </button>
-        </div>
+        {linkSent ? (
+          <div className="mt-3 rounded-xl border border-accent/30 bg-accent/8 p-3">
+            <p className="text-[0.75rem] leading-relaxed text-accent-soft">
+              <b>Bağlantı gönderildi.</b>{" "}
+              <span className="text-muted">
+                {email} adresine hesabını silmen için ayrı bir bağlantı yolladık. Gelen kutunu ve
+                spam klasörünü kontrol et. Bağlantıya tıklayınca son onay ekranı açılır.
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleDelete()}
+              disabled={busy || wait > 0}
+              className="mt-2 text-[0.7rem] text-accent disabled:text-muted-2"
+            >
+              {busy
+                ? "Gönderiliyor…"
+                : wait > 0
+                  ? `Tekrar gönder: ${wait < 60 ? `${wait} sn` : `${Math.ceil(wait / 60)} dk`}`
+                  : "Bağlantıyı tekrar gönder"}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className="btn btn-ghost h-10 flex-1 text-sm"
+            >
+              Vazgeç
+            </button>
+            <button
+              type="button"
+              onClick={hasPassword ? handleDelete : verifyWithGoogle}
+              disabled={busy || (!hasPassword ? false : wait > 0)}
+              className="btn h-10 flex-1 bg-danger/90 text-sm font-semibold text-white transition hover:bg-danger disabled:opacity-60"
+            >
+              {busy ? (
+                <Spinner />
+              ) : !hasPassword ? (
+                "Google ile doğrula"
+              ) : wait > 0 ? (
+                `${Math.ceil(wait / 60)} dk`
+              ) : (
+                "Bağlantı gönder"
+              )}
+            </button>
+          </div>
+        )}
+
+        <p className="mt-2 text-[0.68rem] leading-relaxed text-muted-2">
+          Bağlantıdaki son onay ekranında hesabın <b>kalıcı olarak</b> silinir. Bu işlem geri
+          alınamaz.
+        </p>
       </div>
     </div>
   );

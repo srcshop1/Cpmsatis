@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { useAuth } from "@/components/auth/auth-provider";
 import {
+  ChevronDownIcon,
   ChevronLeftIcon,
   FlagIcon,
   MailIcon,
@@ -17,11 +18,20 @@ import {
 } from "@/components/icons";
 import { ListingCard } from "@/components/listing-card";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FramedAvatar, StaffBadge, TagBadge, VerifiedBadge } from "@/components/user-badge";
+import { CompactTagList, FramedAvatar, ProfileTagList } from "@/components/user-badge";
+import { RichContent } from "@/components/rich-text/rich-editor";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import type { Listing } from "@/lib/listings";
+import { loadResponseMinutes, responseLabel, type Listing } from "@/lib/listings";
 import { averageReviews, loadReviews, type Review, type ReviewAverages } from "@/lib/sales";
 import { deleteReviewAsStaff } from "@/lib/admin";
+import {
+  isFollowing,
+  loadFollowCounts,
+  loadFollowList,
+  toggleFollow,
+  type FollowCounts,
+  type FollowRow,
+} from "@/lib/follows";
 import {
   REPORT_REASONS,
   createReport,
@@ -41,11 +51,16 @@ type PublicProfile = {
   verified_seller: boolean | null;
   staff_tag: string | null;
   equipped_frame: string | null;
+  is_bot?: boolean | null;
+  last_seen_at?: string | null;
   created_at: string;
 };
 
 const PROFILE_COLUMNS =
-  "id, username, avatar_url, bio, rating, review_count, sales_count, verified_seller, staff_tag, equipped_frame, created_at";
+  "id, username, avatar_url, bio, rating, review_count, sales_count, verified_seller, staff_tag, equipped_frame, is_bot, last_seen_at, created_at";
+
+const PROFILE_COLUMNS_SAFE =
+  "id, username, avatar_url, bio, rating, review_count, sales_count, verified_seller, staff_tag, equipped_frame, last_seen_at, created_at";
 
 const LISTING_COLUMNS = "id, title, price, category, categories, images, featured_until, created_at, seller_id";
 
@@ -57,6 +72,7 @@ export function UserProfileClient() {
 
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [tags, setTags] = useState<string[]>([]);
+  const [responseMinutes, setResponseMinutes] = useState<number | null>(null);
   const [listings, setListings] = useState<Listing[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [averages, setAverages] = useState<ReviewAverages | null>(null);
@@ -71,6 +87,11 @@ export function UserProfileClient() {
   const [notice, setNotice] = useState<string | null>(null);
   const [staffRole, setStaffRole] = useState<string | null>(null);
   const [removeReview, setRemoveReview] = useState<Review | null>(null);
+  const [followCounts, setFollowCounts] = useState<FollowCounts>({ followers: 0, following: 0 });
+  const [following, setFollowing] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followList, setFollowList] = useState<"followers" | "following" | null>(null);
+  const [followRows, setFollowRows] = useState<FollowRow[]>([]);
   const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
@@ -101,7 +122,9 @@ export function UserProfileClient() {
       if (error) {
         const retry = await supabase
           .from("profiles")
-          .select("id, username, avatar_url, rating, review_count, sales_count, verified_seller, created_at")
+          .select(
+            "id, username, avatar_url, rating, review_count, sales_count, verified_seller, is_bot, created_at",
+          )
           .eq("id", userId)
           .maybeSingle();
         data = retry.data as typeof data;
@@ -110,6 +133,16 @@ export function UserProfileClient() {
       if (cancelled) return;
       const row = (data ?? null) as PublicProfile | null;
       setProfile(row);
+      if (row) {
+        void loadFollowCounts(supabase, row.id).then((counts) => {
+          if (!cancelled) setFollowCounts(counts);
+        });
+        if (user?.id && user.id !== row.id) {
+          void isFollowing(supabase, user.id, row.id).then((value) => {
+            if (!cancelled) setFollowing(value);
+          });
+        }
+      }
 
       if (!row) {
         setLoading(false);
@@ -126,7 +159,7 @@ export function UserProfileClient() {
         verified_seller: row.verified_seller,
         staff_tag: row.staff_tag,
         equipped_frame: row.equipped_frame,
-        last_seen_at: null,
+        last_seen_at: row.last_seen_at ?? null,
       };
 
       const [{ data: tagRows }, listingResult, reviewRows] = await Promise.all([
@@ -157,6 +190,9 @@ export function UserProfileClient() {
       if (user?.id && user.id !== row.id) {
         setBlocked(await isUserBlocked(supabase, user.id, row.id));
       }
+
+      const minutes = await loadResponseMinutes(supabase, row.id);
+      if (!cancelled) setResponseMinutes(minutes);
     };
 
     void load();
@@ -164,6 +200,30 @@ export function UserProfileClient() {
       cancelled = true;
     };
   }, [supabase, userId, user?.id]);
+
+  async function handleFollow() {
+    if (!supabase || !user || !profile || followBusy) return;
+    setFollowBusy(true);
+    const result = await toggleFollow(supabase, profile.id);
+    setFollowBusy(false);
+    if (!result.ok) {
+      setNotice(result.error ?? "Takip işlemi tamamlanamadı.");
+      return;
+    }
+    setFollowing(Boolean(result.following));
+    if (result.counts) setFollowCounts(result.counts);
+    setNotice(result.following ? "Takip edildi." : "Takipten çıkıldı.");
+  }
+
+  async function openFollowList(kind: "followers" | "following") {
+    if (!supabase || !profile) return;
+    if (followList === kind) {
+      setFollowList(null);
+      return;
+    }
+    setFollowList(kind);
+    setFollowRows(await loadFollowList(supabase, profile.id, kind));
+  }
 
   async function toggleBlock() {
     if (!supabase || !user || !profile || blockBusy) return;
@@ -291,22 +351,24 @@ export function UserProfileClient() {
             rounded="rounded-2xl"
           />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-lg font-extrabold">@{profile.username}</p>
+            <p className="selectable truncate text-lg font-extrabold">@{profile.username}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {profile.verified_seller && <VerifiedBadge small />}
-              {tags
-                .filter((tag) => tag === "vip" || tag === "premium")
-                .map((tag) => (
-                  <TagBadge key={tag} tag={tag} small />
-                ))}
-              {profile.staff_tag && <StaffBadge tag={profile.staff_tag} small />}
+              <ProfileTagList
+                staffTag={profile.staff_tag}
+                verifiedSeller={profile.verified_seller && !profile.is_bot}
+                tags={tags}
+                small
+              />
+              {profile.is_bot && (
+                <span className="text-[0.62rem] font-semibold text-[#c4b5fd]">Bot hesabı</span>
+              )}
             </div>
           </div>
           {user?.id === profile.id ? (
             <Link href="/profil" className="btn btn-ghost h-8 shrink-0 px-3 text-[0.7rem]">
               Düzenle
             </Link>
-          ) : (
+          ) : profile.is_bot ? null : (
             <div className="relative shrink-0">
               <button
                 type="button"
@@ -326,6 +388,19 @@ export function UserProfileClient() {
                     aria-label="Kapat"
                   />
                   <div className="animate-pop absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-xl border border-line bg-surface shadow-2xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void navigator.clipboard
+                          .writeText(profile.id)
+                          .then(() => setNotice("Kullanıcı ID'si kopyalandı."))
+                          .catch(() => setNotice("ID kopyalanamadı."));
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-text hover:bg-white/5"
+                    >
+                      <span className="font-mono text-[0.72rem]">#</span> Kullanıcı ID'sini kopyala
+                    </button>
                     <button
                       type="button"
                       onClick={() => void toggleBlock()}
@@ -351,27 +426,202 @@ export function UserProfileClient() {
           )}
         </div>
 
-        {profile.bio && (
-          <p className="mt-3 whitespace-pre-line text-[0.8rem] leading-relaxed text-muted">
-            {profile.bio}
-          </p>
+        {profile.bio &&
+          (profile.is_bot ? (
+            <RichContent
+              html={profile.bio}
+              className="mt-3 text-[0.8rem] leading-relaxed text-muted"
+            />
+          ) : (
+            <p className="selectable mt-3 whitespace-pre-line text-[0.8rem] leading-relaxed text-muted">
+              {profile.bio}
+            </p>
+          ))}
+
+        {!profile.is_bot && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void openFollowList("followers")}
+              aria-expanded={followList === "followers"}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[0.68rem] font-semibold transition ${
+                followList === "followers"
+                  ? "border-accent/60 bg-accent/10 text-text"
+                  : "border-line-soft bg-white/3 text-muted"
+              }`}
+            >
+              <span className="font-bold text-text">{followCounts.followers}</span> takipçi
+              <ChevronDownIcon
+                width={12}
+                height={12}
+                className={`transition-transform ${followList === "followers" ? "rotate-180" : ""}`}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={() => void openFollowList("following")}
+              aria-expanded={followList === "following"}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[0.68rem] font-semibold transition ${
+                followList === "following"
+                  ? "border-accent/60 bg-accent/10 text-text"
+                  : "border-line-soft bg-white/3 text-muted"
+              }`}
+            >
+              <span className="font-bold text-text">{followCounts.following}</span> takip
+              <ChevronDownIcon
+                width={12}
+                height={12}
+                className={`transition-transform ${followList === "following" ? "rotate-180" : ""}`}
+              />
+            </button>
+            {user?.id && user.id !== profile.id && (
+              <button
+                type="button"
+                onClick={() => void handleFollow()}
+                disabled={followBusy}
+                className={`h-8 rounded-xl px-3 text-[0.7rem] font-bold transition disabled:opacity-60 ${
+                  following
+                    ? "border border-line bg-white/4 text-muted"
+                    : "bg-gradient-to-r from-[#ff9f1c] to-[#ff6a00] text-[#1a0d00]"
+                }`}
+              >
+                {followBusy ? "…" : following ? "Takipten çık" : "Takip et"}
+              </button>
+            )}
+          </div>
         )}
 
-        <div className="mt-3 flex flex-wrap gap-1.5 text-[0.68rem]">
-          <span className="badge border border-line bg-white/4 text-muted">
-            {profile.sales_count ?? 0} başarılı işlem
-          </span>
-          <span className="badge border border-line bg-white/4 text-muted">
-            {hasRating
-              ? `${Number(profile.rating).toFixed(1)} ★ (${reviewCount})`
-              : "Değerlendirme yok"}
-          </span>
-          <span className="badge border border-line bg-white/4 text-muted">
-            Üyelik: {new Date(profile.created_at).toLocaleDateString("tr-TR")}
-          </span>
+        {!profile.is_bot && followList && (
+          <div className="mt-2 rounded-xl border border-line-soft bg-white/3 p-2">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="text-[0.62rem] font-bold uppercase tracking-[0.08em] text-muted">
+                {followList === "followers" ? "Takipçiler" : "Takip edilenler"}
+              </p>
+              <button
+                type="button"
+                onClick={() => setFollowList(null)}
+                aria-label="Menüyü kapat"
+                className="grid h-5 w-5 place-items-center rounded-md text-muted-2 hover:bg-white/6 hover:text-text"
+              >
+                <ChevronDownIcon width={12} height={12} className="rotate-180" />
+              </button>
+            </div>
+            {followRows.length === 0 ? (
+              <p className="px-1 py-2 text-[0.66rem] text-muted-2">Henüz kimse yok.</p>
+            ) : (
+              <div className="mt-1 max-h-52 space-y-1 overflow-y-auto">
+                {followRows.map((row) => (
+                  <Link
+                    key={row.id}
+                    href={`/kullanici/?id=${row.id}`}
+                    className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-white/5"
+                  >
+                    <FramedAvatar
+                      src={row.avatar_url}
+                      username={row.username}
+                      size={26}
+                      rounded="rounded-full"
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[0.7rem] font-semibold">
+                      @{row.username}
+                    </span>
+                    <CompactTagList staffTag={row.staff_tag} tags={[]} small />
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {!profile.is_bot && (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="rounded-xl border border-line-soft bg-white/3 p-2.5">
+            <p className="text-[0.6rem] text-muted-2">Satıcı durumu</p>
+            <p
+              className={`mt-0.5 text-[0.78rem] font-bold ${
+                profile.verified_seller ? "text-mint" : "text-muted"
+              }`}
+            >
+              {profile.verified_seller ? "Onaylı satıcı" : "Onay bekliyor"}
+            </p>
+          </div>
+          <div className="rounded-xl border border-line-soft bg-white/3 p-2.5">
+            <p className="text-[0.6rem] text-muted-2">Başarılı işlem</p>
+            <p className="mt-0.5 text-[0.78rem] font-bold">
+              {profile.sales_count ?? 0}
+              <span className="text-[0.6rem] font-normal text-muted-2"> işlem</span>
+            </p>
+          </div>
+          <div className="rounded-xl border border-line-soft bg-white/3 p-2.5">
+            <p className="text-[0.6rem] text-muted-2">Değerlendirme</p>
+            <p className="mt-0.5 text-[0.78rem] font-bold">
+              {hasRating ? (
+                <>
+                  {Number(profile.rating).toFixed(1)}
+                  <span className="text-[0.6rem] font-normal text-muted-2"> /5 · {reviewCount} yorum</span>
+                </>
+              ) : (
+                <span className="text-muted">Henüz yok</span>
+              )}
+            </p>
+          </div>
+          <div className="rounded-xl border border-line-soft bg-white/3 p-2.5">
+            <p className="text-[0.6rem] text-muted-2">Yanıt süresi</p>
+            <p className="mt-0.5 text-[0.78rem] font-bold">
+              {responseMinutes === null ? (
+                <span className="text-muted">Bilinmiyor</span>
+              ) : responseMinutes < 60 ? (
+                <>
+                  {Math.max(1, Math.round(responseMinutes))}
+                  <span className="text-[0.6rem] font-normal text-muted-2"> dk içinde</span>
+                </>
+              ) : responseMinutes < 1440 ? (
+                <>
+                  {Math.round(responseMinutes / 60)}
+                  <span className="text-[0.6rem] font-normal text-muted-2"> saat içinde</span>
+                </>
+              ) : (
+                <>
+                  {Math.round(responseMinutes / 1440)}
+                  <span className="text-[0.6rem] font-normal text-muted-2"> gün içinde</span>
+                </>
+              )}
+            </p>
+          </div>
         </div>
+        )}
+
+        {!profile.is_bot && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.64rem] text-muted-2">
+          <span>Üyelik: {new Date(profile.created_at).toLocaleDateString("tr-TR")}</span>
+          <span>·</span>
+          <span>
+            {profile.last_seen_at &&
+            new Date(profile.last_seen_at).getTime() > Date.now() - 10 * 60 * 1000
+              ? "şu an aktif"
+              : profile.last_seen_at
+                ? `son görülme ${new Date(profile.last_seen_at).toLocaleDateString("tr-TR")}`
+                : "son görülme bilinmiyor"}
+          </span>
+          {responseLabel(responseMinutes) && (
+            <>
+              <span>·</span>
+              <span>{responseLabel(responseMinutes)}</span>
+            </>
+          )}
+        </p>
+        )}
       </div>
 
+      {profile.is_bot ? (
+        <section className="mt-4 card p-5">
+          <h2 className="text-sm font-bold">🤖 Bot hesabı</h2>
+          <p className="mt-1.5 text-[0.78rem] leading-relaxed text-muted-2">
+            Lumi Bot, CPM Satış'ın resmi bilgi hesabıdır. Hoş geldin mesajı, duyuru, anket ve
+            hediyeler gönderir. İlan vermez, satış yapmaz, kendisine mesaj gönderilemez.
+          </p>
+        </section>
+      ) : (
       <section className="mt-4">
         <h2 className="flex items-center gap-2 text-sm font-bold">
           <StarIcon width={16} height={16} className="text-accent" /> İlanları ({listings.length})
@@ -388,7 +638,9 @@ export function UserProfileClient() {
           </div>
         )}
       </section>
+      )}
 
+      {!profile.is_bot && (
       <section className="mt-4 card p-5">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-sm font-bold">
@@ -428,6 +680,13 @@ export function UserProfileClient() {
           {reviews.map((review) => (
             <div key={review.id} className="rounded-xl border border-line-soft bg-white/3 p-3">
               <div className="flex items-center gap-2">
+                <FramedAvatar
+                  src={review.reviewer?.avatar_url}
+                  username={review.reviewer?.username}
+                  frame={review.reviewer?.equipped_frame}
+                  size={26}
+                  rounded="rounded-full"
+                />
                 <span className="text-[0.75rem] font-semibold">
                   @{review.reviewer?.username ?? "alıcı"}
                 </span>
@@ -460,6 +719,7 @@ export function UserProfileClient() {
           ))}
         </div>
       </section>
+      )}
 
       {reportOpen && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center">

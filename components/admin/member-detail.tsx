@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { StaffBadge, TagBadge, VerifiedBadge } from "@/components/user-badge";
+import { ProfileTagList } from "@/components/user-badge";
 import { Price } from "@/components/price";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { deleteAccountAsStaff, deleteReviewAsStaff } from "@/lib/admin";
@@ -24,6 +24,7 @@ type Profile = {
   banned_until?: string | null;
   ban_reason?: string | null;
   bio: string | null;
+  is_bot?: boolean | null;
   last_seen_at: string | null;
   created_at: string;
 };
@@ -65,10 +66,13 @@ type Detail = {
 
 export function MemberDetail({
   userId,
+  canManage = true,
   onClose,
   onDeleted,
 }: {
   userId: string;
+  /** Kurucu değilse e-posta ve hesap silme gizlenir */
+  canManage?: boolean;
   onClose: () => void;
   onDeleted?: () => void;
 }) {
@@ -260,6 +264,40 @@ export function MemberDetail({
 
   const profile = detail?.profile;
 
+  if (profile?.is_bot) {
+    return (
+      <div className="fixed inset-0 z-[95] flex items-end justify-center sm:items-center">
+        <button
+          type="button"
+          className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+          onClick={onClose}
+          aria-label="Kapat"
+        />
+        <div className="animate-pop relative w-full max-w-md rounded-t-2xl border border-line bg-surface p-5 sm:rounded-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <h2 className="text-base font-bold">Bot hesabı</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              className="grid h-8 w-8 place-items-center rounded-lg text-muted-2 hover:bg-white/5 hover:text-text"
+              aria-label="Kapat"
+            >
+              ✕
+            </button>
+          </div>
+          <p className="mt-2 text-[0.8rem] leading-relaxed text-muted">
+            <b>@{profile.username}</b> sistem botudur. Bilgileri düzenlenemez, banlanamaz, başarılı
+            işlem/değerlendirme sayıları değiştirilemez. Botu yönetmek için{" "}
+            <b>Bot Yönetimi</b> sekmesini kullan.
+          </p>
+          <button type="button" onClick={onClose} className="btn btn-ghost mt-4 h-10 w-full text-sm">
+            Kapat
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-[95] flex items-end justify-center sm:items-center">
       <button
@@ -273,7 +311,9 @@ export function MemberDetail({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="truncate text-base font-bold">Kullanıcı Verileri</h2>
-            <p className="mt-0.5 truncate text-[0.72rem] text-muted-2">{profile?.email ?? "—"}</p>
+            {canManage && (
+              <p className="mt-0.5 truncate text-[0.72rem] text-muted-2">{profile?.email ?? "—"}</p>
+            )}
           </div>
           <button
             type="button"
@@ -296,13 +336,12 @@ export function MemberDetail({
             <div className="rounded-xl border border-line-soft bg-white/3 p-3">
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
                 <span className="truncate">@{profile.username}</span>
-                {profile.verified_seller && <VerifiedBadge small />}
-                {detail.tags
-                  .filter((tag) => tag === "vip" || tag === "premium")
-                  .map((tag) => (
-                    <TagBadge key={tag} tag={tag} small />
-                  ))}
-                {profile.staff_tag && <StaffBadge tag={profile.staff_tag} small />}
+                <ProfileTagList
+                  staffTag={profile.staff_tag}
+                  verifiedSeller={profile.verified_seller}
+                  tags={detail.tags}
+                  small
+                />
                 {profile.banned && (
                   <span className="badge border border-danger/40 bg-danger/10 text-[0.55rem] text-danger">
                     {profile.banned_until ? "ASKIDA" : "KALICI ASKI"}
@@ -486,14 +525,16 @@ export function MemberDetail({
 
             {notice && <p className="text-[0.68rem] text-accent">{notice}</p>}
 
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              disabled={deleting}
-              className="w-full rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-[0.75rem] font-semibold text-[#ffb3bb] hover:bg-danger/20 disabled:opacity-60"
-            >
-              Hesabı Sil
-            </button>
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                disabled={deleting}
+                className="w-full rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-[0.75rem] font-semibold text-[#ffb3bb] hover:bg-danger/20 disabled:opacity-60"
+              >
+                Hesabı Sil
+              </button>
+            )}
           </div>
         )}
       </div>

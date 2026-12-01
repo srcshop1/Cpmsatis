@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { BOT_ID } from "@/lib/bot";
+import { CompactTagList, FramedAvatar } from "@/components/user-badge";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { CheckIcon, MessageIcon, PlusIcon, TrashIcon } from "@/components/icons";
@@ -27,36 +29,75 @@ export default function MessagesPage() {
   const [markingAll, setMarkingAll] = useState(false);
   const [allReadNotice, setAllReadNotice] = useState(false);
   const [unread, setUnread] = useState<Record<string, number>>({});
+  const [peerTags, setPeerTags] = useState<Record<string, string[]>>({});
+  const [botPinned, setBotPinned] = useState(false);
 
   useEffect(() => {
     if (!supabase || !user) return;
     let cancelled = false;
 
     const load = async () => {
-      const rows = await loadConversations(supabase, user.id);
-      if (cancelled) return;
+      // Sohbeti hazırlama isteği arka planda; listeyi bekletmez.
+      void supabase.rpc("bot_ensure_conversation");
+
+      const [rows, pinResult, unreadResult] = await Promise.all([
+        loadConversations(supabase, user.id),
+        supabase.rpc("bot_pin_get"),
+        loadUnreadMessages(supabase, user.id),
+      ]);
+      if (cancelled || !rows) return;
+
+      const pinned = pinResult.data === true;
+      setBotPinned(pinned);
+      setUnread(unreadResult.byConversation);
 
       const ids = rows.map((row) => row.id);
-      const previews = new Map<string, { body: string; created_at: string }>();
-      if (ids.length > 0) {
-        const { data } = await supabase
-          .from("messages")
-          .select("conversation_id, body, created_at")
-          .in("conversation_id", ids)
-          .order("created_at", { ascending: false })
-          .limit(200);
-        for (const message of (data ?? []) as {
-          conversation_id: string;
-          body: string;
-          created_at: string;
-        }[]) {
-          if (!previews.has(message.conversation_id)) previews.set(message.conversation_id, message);
-        }
-      }
+      const peerIds = Array.from(
+        new Set(rows.map((row) => (row.user_a === user.id ? row.user_b : row.user_a))),
+      );
+
+      const [previewResult, tagResult] = await Promise.all([
+        ids.length > 0
+          ? supabase
+              .from("messages")
+              .select("conversation_id, body, created_at")
+              .in("conversation_id", ids)
+              .order("created_at", { ascending: false })
+              .limit(200)
+          : Promise.resolve({ data: [] as unknown[] }),
+        peerIds.length > 0
+          ? supabase.from("user_tags").select("user_id, tag").in("user_id", peerIds)
+          : Promise.resolve({ data: [] as unknown[] }),
+      ]);
 
       if (cancelled) return;
+
+      const previews = new Map<string, { body: string; created_at: string }>();
+      for (const message of (previewResult.data ?? []) as {
+        conversation_id: string;
+        body: string;
+        created_at: string;
+      }[]) {
+        if (!previews.has(message.conversation_id)) previews.set(message.conversation_id, message);
+      }
+
+      const byUser: Record<string, string[]> = {};
+      for (const row of (tagResult.data ?? []) as { user_id: string; tag: string }[]) {
+        (byUser[row.user_id] ??= []).push(row.tag);
+      }
+      setPeerTags(byUser);
+
+      const ordered = pinned
+        ? [...rows].sort((a, b) => {
+            const aBot = a.user_a === BOT_ID || a.user_b === BOT_ID;
+            const bBot = b.user_a === BOT_ID || b.user_b === BOT_ID;
+            if (aBot === bBot) return 0;
+            return aBot ? -1 : 1;
+          })
+        : rows;
+
       setConversations(
-        rows
+        ordered
           .filter((row) => {
             if (!row.cleared_at) return true;
             const preview = previews.get(row.id);
@@ -68,10 +109,6 @@ export default function MessagesPage() {
             last_message: (previews.get(row.id) as never) ?? null,
           })),
       );
-      const unreadResult = await loadUnreadMessages(supabase, user.id);
-      if (cancelled) return;
-      setUnread(unreadResult.byConversation);
-
       setLoading(false);
     };
 
@@ -195,19 +232,36 @@ export default function MessagesPage() {
             return (
               <div key={conversation.id} className="card flex items-center gap-3 p-3">
                 <Link href={`/mesajlar/sohbet?id=${conversation.id}`} className="flex min-w-0 flex-1 items-center gap-3">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-accent-soft to-accent-deep text-sm font-extrabold text-ink">
-                    {other?.avatar_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={other.avatar_url} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      (other?.username ?? "?").charAt(0).toUpperCase()
-                    )}
-                  </span>
+                  <FramedAvatar
+                    src={other?.avatar_url}
+                    username={other?.username}
+                    frame={other?.equipped_frame}
+                    size={44}
+                    rounded="rounded-full"
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">
                       <span className="truncate text-sm font-semibold">
                         @{other?.username ?? "kullanıcı"}
                       </span>
+                      {botPinned && other?.id === BOT_ID && (
+                        <span
+                          title="Sabitlendi"
+                          aria-label="Sabitlendi"
+                          className="shrink-0 text-[#c4b5fd]/80"
+                        >
+                          <svg width={10} height={10} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                            <path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.5-1.3 2.6-2.4 3.3-.4.3-.6.7-.6 1.2V15a1 1 0 0 0 1 1h4v5l1 1 1-1v-5h4a1 1 0 0 0 1-1v-1.5c0-.5-.2-.9-.6-1.2C17.3 11.6 16 10.5 16 9z" />
+                          </svg>
+                        </span>
+                      )}
+                      {other && (
+                        <CompactTagList
+                          staffTag={other.staff_tag}
+                          tags={peerTags[other.id] ?? []}
+                          small
+                        />
+                      )}
                       {conversation.blocked && (
                         <span className="badge border border-danger/30 bg-danger/10 text-[0.55rem] text-danger">
                           engelli

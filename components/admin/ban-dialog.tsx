@@ -7,29 +7,38 @@ export function BanDialog({
   open,
   username,
   busy,
+  allowPermanent = true,
+  maxDays = 3650,
   onConfirm,
   onCancel,
 }: {
   open: boolean;
   username: string | null;
   busy?: boolean;
-  onConfirm: (days: number | null) => void;
+  /** Kurucu olmayan yetkililer kalıcı askı veremez */
+  allowPermanent?: boolean;
+  /** Yetkilinin girebileceği en fazla gün sayısı */
+  maxDays?: number;
+  onConfirm: (days: number | null, reason: string | null) => void;
   onCancel: () => void;
 }) {
   const [mode, setMode] = useState<"temporary" | "permanent">("temporary");
-  const [days, setDays] = useState("7");
+  const [days, setDays] = useState(String(Math.min(7, maxDays)));
+  const [reason, setReason] = useState("");
 
   useEffect(() => {
     if (open) {
       setMode("temporary");
-      setDays("7");
+      setDays(String(Math.min(7, maxDays)));
+      setReason("");
     }
-  }, [open]);
+  }, [open, maxDays]);
 
   if (!open) return null;
 
   const numeric = Number(days);
-  const invalid = mode === "temporary" && (!days || Number.isNaN(numeric) || numeric < 1);
+  const tooLong = mode === "temporary" && numeric > maxDays;
+  const badInput = mode === "temporary" && (!days || Number.isNaN(numeric) || numeric < 1);
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center px-4">
@@ -46,7 +55,7 @@ export function BanDialog({
           {username ? `@${username} için süre seç.` : "Süre seç."} Askı süresince ilan açamaz.
         </p>
 
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className={`mt-3 grid gap-2 ${allowPermanent ? "grid-cols-2" : "grid-cols-1"}`}>
           <button
             type="button"
             onClick={() => setMode("temporary")}
@@ -58,23 +67,25 @@ export function BanDialog({
           >
             Süreli
           </button>
-          <button
-            type="button"
-            onClick={() => setMode("permanent")}
-            className={`rounded-xl border px-3 py-2 text-[0.75rem] font-semibold transition ${
-              mode === "permanent"
-                ? "border-danger/50 bg-danger/12 text-[#ffb3bb]"
-                : "border-line bg-white/4 text-muted"
-            }`}
-          >
-            Kalıcı
-          </button>
+          {allowPermanent && (
+            <button
+              type="button"
+              onClick={() => setMode("permanent")}
+              className={`rounded-xl border px-3 py-2 text-[0.75rem] font-semibold transition ${
+                mode === "permanent"
+                  ? "border-danger/50 bg-danger/12 text-[#ffb3bb]"
+                  : "border-line bg-white/4 text-muted"
+              }`}
+            >
+              Kalıcı
+            </button>
+          )}
         </div>
 
         {mode === "temporary" && (
           <div className="mt-3">
             <div className="flex flex-wrap gap-1.5">
-              {[1, 3, 7, 30].map((value) => (
+              {[1, 3, 7, 30].filter((value) => value <= maxDays).map((value) => (
                 <button
                   key={value}
                   type="button"
@@ -93,18 +104,37 @@ export function BanDialog({
                 type="number"
                 inputMode="numeric"
                 min={1}
-                max={3650}
+                max={maxDays}
                 value={days}
                 onChange={(event) => setDays(event.target.value)}
                 placeholder="Gün"
               />
               <span className="shrink-0 text-[0.7rem] text-muted-2">gün</span>
             </div>
-            {invalid && (
+            {badInput && (
               <p className="mt-1 text-[0.66rem] text-[#ffb3bb]">En az 1 gün gir.</p>
+            )}
+            {tooLong && (
+              <p className="mt-1 text-[0.66rem] text-[#ffb3bb]">
+                En fazla {maxDays} gün askı verebilirsin. Daha uzunu için kurucuya başvur.
+              </p>
             )}
           </div>
         )}
+
+        <div className="mt-3">
+          <label htmlFor="ban-reason" className="mb-1 block text-[0.7rem] text-muted">
+            Sebep (isteğe bağlı)
+          </label>
+          <input
+            id="ban-reason"
+            className="field h-10 text-[0.8rem]"
+            value={reason}
+            maxLength={160}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="ör. sahte ilan, hakaret"
+          />
+        </div>
 
         <div className="mt-4 flex gap-2">
           <button
@@ -117,8 +147,13 @@ export function BanDialog({
           </button>
           <button
             type="button"
-            onClick={() => onConfirm(mode === "permanent" ? null : Math.round(numeric))}
-            disabled={busy || invalid}
+            onClick={() =>
+              onConfirm(
+                mode === "permanent" ? null : Math.round(numeric),
+                reason.trim() ? reason.trim() : null,
+              )
+            }
+            disabled={busy || badInput || tooLong}
             className="btn btn-primary h-10 flex-1 text-sm disabled:opacity-60"
           >
             {busy ? "…" : "Askıya Al"}
