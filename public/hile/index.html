@@ -253,7 +253,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
         let done = 0;
         let left = -1;
         let mode = "fast";
-        let chunk = 2000;
+        let chunk = 5000;
         let budget = 5000;
         let misses = 0;
 
@@ -268,7 +268,7 @@ button:disabled{opacity:.55;cursor:not-allowed}
               misses = 0;
 
               // sunucu yetistiyse parcayi buyut, yetismediyse kucult
-              if (left > 0 && deleted >= chunk) chunk = Math.min(4000, Math.floor(chunk * 1.5));
+              if (left > 0 && deleted >= chunk) chunk = Math.min(12000, Math.floor(chunk * 1.5));
               budget = 5000;
 
               if (rapor) {
@@ -312,7 +312,46 @@ button:disabled{opacity:.55;cursor:not-allowed}
         }
 
         const sec = Math.max(1, Math.round((Date.now() - t0) / 1000));
-        return `Silinen: ${done}\nKalan: ${Math.max(left, 0)}\nSüre: ${sec} sn (${Math.round(done / sec)}/sn)`;
+        let ek = "";
+        if (done === 0 && left > 0) {
+          try {
+            const st = await cheat("cheat_stats", {});
+            ek = "\n\nTeşhis: fbtb_members=" + (st.fbtb_members ?? "?") +
+                 " · profiles=" + (st.profiles ?? "?") +
+                 " · auth_fbtb=" + (st.auth_fbtb ?? "?") +
+                 "\n(fbtb_members 0 ise zaten silinmiş; >0 ise fbtb-hiz-modu.sql çalıştır.)";
+          } catch (_) {
+            ek = "\n\nTeşhis alınamadı: fbtb-hiz-modu.sql (cheat_stats) gerekli.";
+          }
+        }
+        return `Silinen: ${done}\nKalan: ${Math.max(left, 0)}\nSüre: ${sec} sn (${Math.round(done / sec)}/sn)` + ek;
+      },
+    },
+    {
+      ico: "⚡", title: "Toplu üret (hızlı)", cat: "Üyeler",
+      desc: "Tek istekte 5.000–20.000 üye üretir (set-bazlı, ~10.000/sn). Adet yaz, gerisini kendisi tamamlar.",
+      fields: [{ k: "count", label: "Adet", type: "number", value: "10000" }],
+      run: async (v, rapor) => {
+        const target = Math.max(1, Math.min(1000000, Number(v.count) || 0));
+        const chunk = 10000;
+        let made = 0;
+        for (let i = 0; i < 200 && made < target; i += 1) {
+          const want = Math.min(chunk, target - made);
+          const r = await cheat("cheat_bulk_make", { p_count: want });
+          made += Number(r.created || 0);
+          if (rapor) rapor(`Üretiliyor… ${made} / ${target}`);
+          if (Number(r.created || 0) === 0) break;
+        }
+        return `Üretilen: ${made}\nHedef: ${target}`;
+      },
+    },
+    {
+      ico: "🩺", title: "Üye sayacı (teşhis)", cat: "Üyeler",
+      desc: "fbtb_members / profiles / auth kayıtlarını sayar. Silme 0 bulursa sebebi burada görünür.",
+      fields: [],
+      run: async () => {
+        const s2 = await cheat("cheat_stats", {});
+        return `fbtb_members: ${s2.fbtb_members}\nprofiles: ${s2.profiles}\nauth (fbtb): ${s2.auth_fbtb}\ngizli profil: ${s2.hidden}`;
       },
     },
     {
