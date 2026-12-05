@@ -2,13 +2,14 @@
 
 import { useEffect } from "react";
 import { useLang } from "@/lib/i18n";
+import { UI_DICT } from "@/components/i18n/dictionary";
 
 /**
  * Site geneli çeviri katmanı.
  * Sözlükte TAM eşleşen metinleri İngilizceye çevirir (kullanıcı içeriğine dokunmaz).
  * Yeni metinler için aşağıdaki sözlüğe anahtar eklemek yeterlidir.
  */
-const DICT: Record<string, string> = {
+const MANUAL: Record<string, string> = {
   // --- gezinme / genel ---
   "İlanlar": "Listings",
   "Diğer": "More",
@@ -204,6 +205,8 @@ const DICT: Record<string, string> = {
   "Bağlantı gönderildi.": "Link sent.",
 };
 
+const DICT: Record<string, string> = { ...UI_DICT, ...MANUAL };
+
 const ATTRS = ["placeholder", "title", "aria-label"] as const;
 
 export function AutoTranslate() {
@@ -278,7 +281,12 @@ export function AutoTranslate() {
     };
 
     if (lang === "en") {
+      document.documentElement.lang = "en";
       walk(document.body, "translate");
+      // geç yüklenen (hydration sonrası) içerik için birkaç kez daha
+      const timers = [150, 500, 1200, 2500].map((ms) => window.setTimeout(() => walk(document.body, "translate"), ms));
+      const onLoad = () => walk(document.body, "translate");
+      window.addEventListener("load", onLoad);
       observer = new MutationObserver((mutations) => {
         for (const mutation of mutations) {
           mutation.addedNodes.forEach((node) => {
@@ -303,6 +311,7 @@ export function AutoTranslate() {
 
     return () => {
       observer?.disconnect();
+      window.removeEventListener("load", () => walk(document.body, "translate"));
       walk(document.body, "restore");
     };
   }, [lang]);
