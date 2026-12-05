@@ -17,6 +17,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { ListingCard } from "@/components/listing-card";
+import { LanguagePicker } from "@/lib/i18n";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CompactTagList, FramedAvatar, ProfileTagList } from "@/components/user-badge";
 import { RichContent } from "@/components/rich-text/rich-editor";
@@ -340,6 +341,16 @@ export function UserProfileClient() {
           Bu kullanıcıyı engelledin. Karşılıklı mesaj gönderilemez.
         </div>
       )}
+
+      <div className="mt-4 card p-5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold">Dil / Language</h2>
+          <span className="text-[0.68rem] text-muted-2">Türkçe · English</span>
+        </div>
+        <div className="mt-3">
+          <LanguagePicker />
+        </div>
+      </div>
 
       <div className="mt-2 card p-5">
         <div className="flex items-start gap-3">

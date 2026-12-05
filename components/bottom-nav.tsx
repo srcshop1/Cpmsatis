@@ -7,18 +7,19 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { GridIcon, MenuIcon, MessageIcon, PlusIcon } from "@/components/icons";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { UNREAD_EVENT, loadUnreadMessages } from "@/lib/social";
+import { useLang } from "@/lib/i18n";
 
 type NavItem = {
   href: string;
-  label: string;
+  labelKey: string;
   icon: (props: { width?: number; height?: number; className?: string }) => React.ReactNode;
 };
 
 const items: NavItem[] = [
-  { href: "/ilanlar", label: "İlanlar", icon: (props) => <GridIcon {...props} /> },
-  { href: "/diger", label: "Diğer", icon: (props) => <MenuIcon {...props} /> },
-  { href: "/mesajlar", label: "Mesajlar", icon: (props) => <MessageIcon {...props} /> },
-  { href: "/profil", label: "Profil", icon: (props) => <UserAvatarIcon /> },
+  { href: "/ilanlar", labelKey: "nav.listings", icon: (props) => <GridIcon {...props} /> },
+  { href: "/diger", labelKey: "nav.other", icon: (props) => <MenuIcon {...props} /> },
+  { href: "/mesajlar", labelKey: "nav.messages", icon: (props) => <MessageIcon {...props} /> },
+  { href: "/profil", labelKey: "nav.profile", icon: (props) => <UserAvatarIcon /> },
 ];
 
 function UserAvatarIcon() {
@@ -36,6 +37,7 @@ function UserAvatarIcon() {
 }
 
 export function BottomNav() {
+  const { t } = useLang();
   const pathname = usePathname();
   const { user } = useAuth();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
@@ -123,6 +125,7 @@ function NavButton({
   active: boolean;
   badge?: number;
 }) {
+  const { t } = useLang();
   return (
     <Link
       href={item.href}
@@ -142,7 +145,7 @@ function NavButton({
           <span className="absolute -bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-accent" />
         )}
       </span>
-      <span className={active ? "font-semibold" : ""}>{item.label}</span>
+      <span className={active ? "font-semibold" : ""}>{t(item.labelKey)}</span>
     </Link>
   );
 }

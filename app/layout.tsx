@@ -4,6 +4,7 @@ import { AuthProvider } from "@/components/auth/auth-provider";
 import { BanGate } from "@/components/ban-gate";
 import { PwaSetup } from "@/components/pwa";
 import { TopBanner } from "@/components/notify/top-banner";
+import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
 
 const SITE_URL = (
@@ -69,12 +70,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="tr">
       <body className="min-h-screen antialiased">
+        <LanguageProvider>
         <PwaSetup />
         <AppErrorGuard />
         <AuthProvider>
           <BanGate>{children}</BanGate>
           <TopBanner />
         </AuthProvider>
+        </LanguageProvider>
       </body>
     </html>
   );
