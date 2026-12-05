@@ -3,6 +3,7 @@ import { AppErrorGuard } from "@/components/app-error-guard";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { BanGate } from "@/components/ban-gate";
 import { PwaSetup } from "@/components/pwa";
+import { TopBanner } from "@/components/notify/top-banner";
 import "./globals.css";
 
 const SITE_URL = (
@@ -72,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AppErrorGuard />
         <AuthProvider>
           <BanGate>{children}</BanGate>
+          <TopBanner />
         </AuthProvider>
       </body>
     </html>

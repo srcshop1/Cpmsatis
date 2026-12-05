@@ -600,6 +600,30 @@ export function TalkbotPanel() {
                     </div>
                   ) : null}
                 </div>
+
+                {/* site alt menüsü */}
+                <div className="sticky bottom-0 flex items-center justify-around border-t border-white/10 bg-[#0b0b12]/95 px-2 py-2 backdrop-blur">
+                  {([
+                    ["profil", "Profil", "👤"],
+                    ["ilanlar", "İlanlar", "🗂"],
+                    ["mesajlar", "Mesajlar", "💬"],
+                    ["bildirimler", "Bildirimler", "🔔"],
+                  ] as const).map(([key, label, icon]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSiteTab(key)}
+                      className={
+                        siteTab === key
+                          ? "flex flex-col items-center gap-0.5 text-[10px] font-black text-orange-400"
+                          : "flex flex-col items-center gap-0.5 text-[10px] font-bold text-white/45"
+                      }
+                    >
+                      <span className="text-base">{icon}</span>
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
               <div className="p-10 text-center text-sm text-white/50">Görünüm açılamadı.</div>
