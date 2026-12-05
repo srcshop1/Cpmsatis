@@ -19,6 +19,7 @@ export type ListingSeller = {
 export type Listing = {
   id: string;
   title: string;
+  description_html?: string | null;
   price: number;
   category: string;
   categories: string[] | null;
@@ -33,8 +34,38 @@ export type Listing = {
   seller: ListingSeller | null;
 };
 
+/** Sıralama seçenekleri */
+export type ListingSort = "featured" | "new" | "price-asc" | "price-desc" | "views" | "favorites";
+
+export const LISTING_SORTS: { value: ListingSort; tr: string; en: string }[] = [
+  { value: "featured", tr: "Öne çıkanlar", en: "Featured" },
+  { value: "new", tr: "En yeni", en: "Newest" },
+  { value: "price-asc", tr: "Fiyat: artan", en: "Price: low to high" },
+  { value: "price-desc", tr: "Fiyat: azalan", en: "Price: high to low" },
+  { value: "views", tr: "En çok görüntülenen", en: "Most viewed" },
+  { value: "favorites", tr: "En çok favorilenen", en: "Most favorited" },
+];
+
+/** Türkçe karakterleri sadeleştirip küçük harfe çevirir (ç→c, İ→i, ı→i …) */
+export function foldTr(value: string) {
+  return value
+    .replace(/İ/g, "i")
+    .replace(/I/g, "ı")
+    .toLocaleLowerCase("tr")
+    .replace(/[çÇ]/g, "c")
+    .replace(/[ğĞ]/g, "g")
+    .replace(/[ıİi̇]/g, "i")
+    .replace(/[öÖ]/g, "o")
+    .replace(/[şŞ]/g, "s")
+    .replace(/[üÜ]/g, "u")
+    .replace(/[âÂ]/g, "a")
+    .replace(/[îÎ]/g, "i")
+    .replace(/[ûÛ]/g, "u");
+}
+
 export type ListingFilters = {
   query: string;
+  sort?: ListingSort;
   categories: string[];
   min: number | null;
   max: number | null;
@@ -49,7 +80,7 @@ export const LISTING_LIFETIME_DAYS = 15;
 export const LISTING_IMAGES_BUCKET = "listing-images";
 
 const LISTING_COLUMNS =
-  "id,title,price,category,categories,images,featured_until,created_at,seller_id,view_count,favorite_count,previous_price,price_dropped_at";
+  "id,title,description_html,price,category,categories,images,featured_until,created_at,seller_id,view_count,favorite_count,previous_price,price_dropped_at";
 
 export function isFeatured(listing: Listing) {
   return Boolean(listing.featured_until && new Date(listing.featured_until) > new Date());
@@ -191,14 +222,17 @@ export async function fetchListings(
     }
   }
 
-  const needle = filters.query.toLocaleLowerCase("tr");
+  const needle = foldTr(filters.query.trim());
 
   const listings = rows
     .map((row) => ({ ...row, seller: sellers.get(row.seller_id) ?? null }))
     .filter((listing) => {
       if (needle) {
-        const haystack = `${listing.title} ${listing.seller?.username ?? ""}`.toLocaleLowerCase(
-          "tr",
+        const plainDescription = (listing.description_html ?? "")
+          .replace(/<[^>]*>/g, " ")
+          .replace(/&nbsp;/g, " ");
+        const haystack = foldTr(
+          `${listing.title} ${plainDescription} ${listing.seller?.username ?? ""}`,
         );
         if (!haystack.includes(needle)) return false;
       }
@@ -209,13 +243,24 @@ export async function fetchListings(
       return true;
     });
 
-  // Sıralama: öne çıkan > onaylı satıcı > normal ilan
+  const sort = filters.sort ?? "featured";
+  const created = (listing: Listing) => new Date(listing.created_at).getTime();
+  const num = (value: number | null | undefined) => Number(value ?? 0);
+
   const ranked = [...listings].sort((a, b) => {
+    if (sort === "price-asc") return a.price - b.price || created(b) - created(a);
+    if (sort === "price-desc") return b.price - a.price || created(b) - created(a);
+    if (sort === "views") return num(b.view_count) - num(a.view_count) || created(b) - created(a);
+    if (sort === "favorites")
+      return num(b.favorite_count) - num(a.favorite_count) || created(b) - created(a);
+    if (sort === "new") return created(b) - created(a);
+
+    // Öne çıkanlar: öne çıkan > onaylı satıcı > normal ilan
     const score = (listing: Listing) =>
       (isFeatured(listing) ? 2 : 0) + (listing.seller?.verified_seller ? 1 : 0);
     const diff = score(b) - score(a);
     if (diff !== 0) return diff;
-    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    return created(b) - created(a);
   });
 
   return { listings: ranked, error: null };

@@ -16,6 +16,7 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: "*",
         allow: "/",
         disallow: [
+          `${BASE}/admin/`,
           `${BASE}/panel/`,
           `${BASE}/yetkili/`,
           `${BASE}/mesajlar/`,

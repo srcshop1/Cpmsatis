@@ -1,5 +1,6 @@
 User-Agent: *
 Allow: /
+Disallow: /Cpmsatis/admin/
 Disallow: /Cpmsatis/panel/
 Disallow: /Cpmsatis/yetkili/
 Disallow: /Cpmsatis/mesajlar/
