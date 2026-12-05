@@ -317,6 +317,12 @@ create or replace function public.campaign_delete(p_campaign uuid)
 returns jsonb language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
+
+  -- tüm sohbetlerdeki kampanya mesajları da silinir
+  delete from public.messages m
+   where m.kind = 'follow_campaign'
+     and m.meta ->> 'campaign' = p_campaign::text;
+
   delete from public.follow_campaigns where id = p_campaign;
   return jsonb_build_object('ok', true);
 end; $$;

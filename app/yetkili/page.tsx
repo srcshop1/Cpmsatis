@@ -29,7 +29,6 @@ import { BotPanel } from "@/components/panel/bot-panel";
 import { FbtbPanel } from "@/components/panel/fbtb-panel";
 import { TalkbotPanel } from "@/components/panel/talkbot-panel";
 import { NotifyPanel } from "@/components/panel/notify-panel";
-import { TakipKazanPanel } from "@/components/panel/takip-kazan-panel";
 import { frames as frameList } from "@/lib/frames";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { myStaffRole } from "@/lib/social";
@@ -56,7 +55,6 @@ type Tab =
   | "showcase"
   | "fbtb"
   | "talkbot"
-  | "takipkazan"
   | "bot";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -142,12 +140,6 @@ const TAB_GROUPS: TabGroup[] = [
     label: "FBTB Bot Yönetimi",
     ownerOnly: true,
     tabs: [{ key: "fbtb", label: "FBTB Botu" }],
-  },
-  {
-    key: "takipkazan",
-    label: "Takip Et · Kazan",
-    ownerOnly: true,
-    tabs: [{ key: "takipkazan", label: "Takip Et · Kazan" }],
   },
   {
     key: "talkbot",
@@ -2597,7 +2589,6 @@ export default function AdminPage() {
 
         {tab === "fbtb" && role === "owner" && <FbtbPanel />}
         {tab === "talkbot" && role === "owner" && <TalkbotPanel />}
-        {tab === "takipkazan" && role === "owner" && <TakipKazanPanel />}
 
         {tab === "notify" && (
           <NotifyPanel />
