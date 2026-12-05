@@ -90,6 +90,36 @@ export async function renewListing(supabase: SupabaseClient, listingId: string) 
   return { error: null };
 }
 
+/** 15 günü dolup 2 günü de geçen (satışı olmayan) ilanları siler */
+export async function purgeExpiredListings(supabase: SupabaseClient) {
+  await supabase.rpc("purge_expired_listings");
+}
+
+export type ExpiredListing = {
+  id: string;
+  title: string;
+  price: number;
+  expired_at: string;
+};
+
+/** Süresi dolmuş (gizlenmiş) kendi ilanları */
+export async function loadExpiredListings(
+  supabase: SupabaseClient,
+  sellerId: string,
+): Promise<ExpiredListing[]> {
+  const { data, error } = await supabase
+    .from(LISTINGS_TABLE)
+    .select("id, title, price, expired_at")
+    .eq("seller_id", sellerId)
+    .eq("status", "hidden")
+    .not("expired_at", "is", null)
+    .order("expired_at", { ascending: false })
+    .limit(30);
+
+  if (error) return [];
+  return (data ?? []) as unknown as ExpiredListing[];
+}
+
 function isSellerOnline(seller: ListingSeller | null) {
   if (!seller?.last_seen_at) return false;
   const diff = Date.now() - new Date(seller.last_seen_at).getTime();
@@ -214,29 +244,39 @@ export async function loadListingCounters(
   return { views: Number(row.view_count ?? 0), favorites: Number(row.favorite_count ?? 0) };
 }
 
-/** Görüntülenmeyi bir kez sayar (aynı kişi 6 saatte bir). */
+/** Görüntülenmeyi sayar. Bir kişi bir ilana ömrü boyunca 1 kez katkı verir. */
 export async function registerListingView(
   supabase: SupabaseClient,
   listingId: string,
+  userId?: string | null,
 ): Promise<number | null> {
-  const key = `cpmsatis:view:${listingId}`;
-  try {
-    const last = Number(window.localStorage.getItem(key) ?? 0);
-    if (last && Date.now() - last < 6 * 60 * 60 * 1000) return null;
-  } catch {
-    // localStorage kapalıysa sayaç yine çalışsın
+  const key = `cpmsatis:viewed:${listingId}`;
+
+  // Giriş yapmamış ziyaretçi: cihaz başına bir kez
+  if (!userId) {
+    try {
+      if (window.localStorage.getItem(key)) return null;
+    } catch {
+      // localStorage kapalıysa sayaç yine çalışsın
+    }
   }
 
-  const { data, error } = await supabase.rpc("increment_listing_view", {
-    p_listing: listingId,
-  });
+  let { data, error } = await supabase.rpc("register_listing_view", { p_listing: listingId });
+
+  // Eski kurulumda fonksiyon yoksa basit sayaca düş
+  if (error) {
+    const fallback = await supabase.rpc("increment_listing_view", { p_listing: listingId });
+    data = fallback.data;
+    error = fallback.error;
+  }
   if (error) return null;
 
   try {
-    window.localStorage.setItem(key, String(Date.now()));
+    window.localStorage.setItem(key, "1");
   } catch {
     // yoksay
   }
+
   return Number(data ?? 0);
 }
 
@@ -313,6 +353,24 @@ export async function loadRelatedListings(
   const { data, error } = await request;
   if (error) return [];
   return attachSellers(supabase, (data ?? []) as unknown as Omit<Listing, "seller">[]);
+}
+
+/** Verilen id'lerdeki yayındaki ilanlar (sıra korunur). */
+export async function loadListingsByIds(
+  supabase: SupabaseClient,
+  ids: string[],
+): Promise<Listing[]> {
+  if (ids.length === 0) return [];
+  const { data, error } = await supabase
+    .from(LISTINGS_TABLE)
+    .select(LISTING_COLUMNS)
+    .eq("status", "active")
+    .in("id", ids);
+
+  if (error) return [];
+  const rows = await attachSellers(supabase, (data ?? []) as unknown as Omit<Listing, "seller">[]);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.map((id) => byId.get(id)).filter((row): row is Listing => Boolean(row));
 }
 
 /** Satıcının diğer ilanları. */

@@ -13,6 +13,7 @@ import { NOTIFICATION_EVENT } from "@/lib/social";
 export function SiteHeader() {
   const { user, loading } = useAuth();
   const [unread, setUnread] = useState(0);
+
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
 
   useEffect(() => {
@@ -151,6 +152,7 @@ export function SiteHeader() {
               </Link>
             </>
           )}
+
         </div>
       </div>
     </header>

@@ -62,8 +62,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const buildUser = useCallback(
     async (authUser: SupabaseUser): Promise<AppUser> => {
+      const providers = Array.from(
+        new Set([
+          ...((authUser.app_metadata?.providers as string[] | undefined) ?? []),
+          ...((authUser.identities ?? []).map((identity) => identity.provider)),
+        ]),
+      );
+
       const fallback: AppUser = {
         id: authUser.id,
+        providers,
         username:
           (authUser.user_metadata?.username as string | undefined) ??
           (authUser.user_metadata?.display_name as string | undefined) ??
@@ -77,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let { data, error } = await supabase
         .from("profiles")
         .select(
-          "username, avatar_url, rating, sales_count, review_count, verified_seller, equipped_frame, staff_tag",
+          "username, avatar_url, rating, sales_count, review_count, verified_seller, equipped_frame, staff_tag, banned, banned_until, ban_reason, banned_by, updated_at",
         )
         .eq("id", authUser.id)
         .maybeSingle();
@@ -93,6 +101,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error = retry.error;
       }
 
+      // Profil satırı yoksa (Google ile açılmış hesap) kendiliğinden oluştur
+      if (!error && !data) {
+        await supabase.rpc("ensure_my_profile");
+        const retryProfile = await supabase
+          .from("profiles")
+          .select(
+            "username, avatar_url, rating, sales_count, review_count, verified_seller, equipped_frame, staff_tag",
+          )
+          .eq("id", authUser.id)
+          .maybeSingle();
+        data = retryProfile.data as typeof data;
+      }
+
       if (error || !data) return fallback;
 
       void supabase
@@ -101,8 +122,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .eq("id", authUser.id)
         .then(() => undefined);
 
+      const extra = data as {
+        banned?: boolean | null;
+        banned_until?: string | null;
+        ban_reason?: string | null;
+        banned_by?: string | null;
+        updated_at?: string | null;
+      };
+
+      // Askıya alan yetkilinin adı
+      let banAuthorUsername: string | null = null;
+      let banAuthorRole: string | null = null;
+      if (extra.banned_by) {
+        const author = await supabase
+          .from("profiles")
+          .select("username, staff_tag")
+          .eq("id", extra.banned_by)
+          .maybeSingle();
+        banAuthorUsername = (author.data?.username as string | undefined) ?? null;
+        const tag = (author.data?.staff_tag as string | undefined) ?? null;
+        banAuthorRole =
+          tag === "owner" ? "kurucu" : tag === "moderator" ? "moderatör" : tag ? "yetkili" : null;
+      }
+
       return {
         id: authUser.id,
+        providers,
         username: data.username ?? fallback.username,
         email: fallback.email,
         avatarUrl: data.avatar_url,
@@ -112,6 +157,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         verifiedSeller: data.verified_seller,
         frame: data.equipped_frame,
         staffTag: data.staff_tag,
+        banned: extra.banned ?? null,
+        bannedUntil: extra.banned_until ?? null,
+        banReason: extra.ban_reason ?? null,
+        bannedBy: extra.banned_by ?? null,
+        banAuthorUsername,
+        banAuthorRole,
+        bannedAt: extra.banned ? (extra.updated_at ?? null) : null,
         createdAt: authUser.created_at,
       };
     },
@@ -277,6 +329,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [supabase, buildUser],
   );
+
+  // Bot sohbetini hazırla (hoş geldin mesajı + sohbet kaydı)
+  useEffect(() => {
+    if (!supabase || !user) return;
+    if (user.providers?.length === 0) return;
+    void supabase.rpc("bot_ensure_conversation").then(() => undefined);
+    void supabase.rpc("bot_survey_sync").then(() => undefined);
+    void supabase.rpc("bot_run_scheduled").then(() => undefined);
+    void supabase.rpc("bot_question_sync").then(() => undefined);
+    void supabase.rpc("fbtb_tick").then(() => undefined);
+    void supabase.rpc("fbtb_ping").then(() => undefined);
+  }, [supabase, user]);
 
   const signOut = useCallback(async () => {
     if (supabase) {

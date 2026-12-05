@@ -1,10 +1,15 @@
 User-Agent: *
 Allow: /
-Disallow: /mesajlar/
-Disallow: /bildirimler/
-Disallow: /profil/
-Disallow: /siparisler/
-Disallow: /yetkili/
-Disallow: /panel/
+Disallow: /Cpmsatis/panel/
+Disallow: /Cpmsatis/yetkili/
+Disallow: /Cpmsatis/mesajlar/
+Disallow: /Cpmsatis/bildirimler/
+Disallow: /Cpmsatis/profil/
+Disallow: /Cpmsatis/siparisler/
+Disallow: /Cpmsatis/favoriler/
+Disallow: /Cpmsatis/oauth/
+Disallow: /Cpmsatis/sifre-yenile/
+Disallow: /Cpmsatis/sifre-sifirla/
+Disallow: /Cpmsatis/hesap-sil/
 
 Sitemap: https://srcshop1.github.io/Cpmsatis/sitemap.xml

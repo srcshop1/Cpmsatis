@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { BotMessageCard } from "@/components/bot/bot-message-card";
+import { FbtbMenu } from "@/components/bot/fbtb-menu";
+import { ImageViewer } from "@/components/image-viewer";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useAuth } from "@/components/auth/auth-provider";
@@ -23,7 +26,17 @@ import {
 import { Price } from "@/components/price";
 import { censorProfanity } from "@/lib/profanity";
 import { formatPriceLabel } from "@/lib/catalog";
-import { FramedAvatar, StaffBadge, VerifiedTick } from "@/components/user-badge";
+import { CompactTagList, FramedAvatar } from "@/components/user-badge";
+
+/** Rozet sıralaması: kurucu > moderatör > VIP > premium */
+/** Kurucu / moderatör / bot mesaj balonlarının holografik zeminleri */
+const HOLO_BUBBLE: Record<string, string> = {
+  owner: "bubble-holo-owner",
+  moderator: "bubble-holo-moderator",
+  bot: "bubble-holo-bot",
+  fbtb: "bubble-holo-bot",
+};
+
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { prepareAvatar, storageErrorMessage } from "@/lib/image";
 import {
@@ -96,8 +109,23 @@ export function ChatClient() {
 
   const [conversation, setConversation] = useState<ConversationRow | null>(null);
   const [other, setOther] = useState<ProfileMini | null>(null);
+  const [otherTags, setOtherTags] = useState<string[]>([]);
+  const isBot = Boolean(other?.is_bot);
+  const isFbtb = (other?.staff_tag ?? "").toLowerCase() === "fbtb";
   const [messages, setMessages] = useState<Message[]>([]);
   const [listing, setListing] = useState<{ id: string; title: string; price: number; images: string[] | null } | null>(null);
+  const [imageViewer, setImageViewer] = useState<string | null>(null);
+  const [copyMessage, setCopyMessage] = useState<Message | null>(null);
+  const longPress = useRef<{ timer: number | null; id: string | null }>({ timer: null, id: null });
+
+  /** Basılı tutmayı (uzun basış) iptal eder. Kaydırma başlayınca çağrılır. */
+  function cancelLongPress() {
+    if (longPress.current.timer) {
+      window.clearTimeout(longPress.current.timer);
+      longPress.current.timer = null;
+    }
+    longPress.current.id = null;
+  }
   const [clearedAt, setClearedAt] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [draft, setDraft] = useState("");
@@ -135,7 +163,8 @@ export function ChatClient() {
 
   const listRef = useRef<HTMLDivElement>(null);
   const refreshRef = useRef<() => Promise<void>>(async () => {});
-  const touchStart = useRef<{ id: string; x: number } | null>(null);
+  const touchStart = useRef<{ id: string; x: number; y: number } | null>(null);
+  const listScrolled = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -160,42 +189,59 @@ export function ChatClient() {
         setConversation(row);
 
         const otherId = row.user_a === user.id ? row.user_b : row.user_a;
-        const profiles = await loadProfileMini(supabase, [otherId]);
-        if (!cancelled) setOther(profiles.get(otherId) ?? null);
 
-        if (row.listing_id) {
-          const { data: listingRow } = await supabase
-            .from("listings")
-            .select("id, title, price, images")
-            .eq("id", row.listing_id)
-            .maybeSingle();
-          if (!cancelled) setListing(listingRow as typeof listing);
-        }
+        // Tüm veriler tek turda paralel çekilir (sıralı bekleme yok).
+        const [profiles, tagResult, listingResult, stateResult, rows] = await Promise.all([
+          loadProfileMini(supabase, [otherId]),
+          supabase.from("user_tags").select("tag").eq("user_id", otherId),
+          row.listing_id
+            ? supabase
+                .from("listings")
+                .select("id, title, price, images")
+                .eq("id", row.listing_id)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          supabase
+            .from("conversation_state")
+            .select("cleared_at, blocked")
+            .eq("conversation_id", row.id)
+            .eq("user_id", user.id)
+            .maybeSingle(),
+          loadMessages(supabase, row.id, null),
+        ]);
 
-        const { data: state } = await supabase
-          .from("conversation_state")
-          .select("cleared_at, blocked")
-          .eq("conversation_id", row.id)
-          .eq("user_id", user.id)
-          .maybeSingle();
+        if (cancelled) return;
 
-        const cleared = (state as { cleared_at: string | null } | null)?.cleared_at ?? null;
-        if (!cancelled) {
-          setClearedAt(cleared);
+        const found = profiles.get(otherId) ?? null;
+        setOther(found);
+        if (found?.is_bot) setReplyTo(null);
+        setOtherTags(((tagResult.data ?? []) as { tag: string }[]).map((item) => item.tag));
+        if (listingResult.data) setListing(listingResult.data as typeof listing);
+
+        const state = stateResult.data as { cleared_at: string | null; blocked: boolean } | null;
+        const cleared = state?.cleared_at ?? null;
+        setClearedAt(cleared);
+        setBlocked(Boolean(state?.blocked));
+
+        // Mesajlar geldiği anda ekran açılır.
+        const visibleRows = cleared
+          ? rows.filter((item) => new Date(item.created_at) > new Date(cleared))
+          : rows;
+        setMessages(visibleRows);
+        setLoading(false);
+
+        // Okundu + engel kontrolleri arka planda
+        void markMessagesRead(supabase, row.id, user.id);
+        void (async () => {
           const blockedBetween = await isBlockedEitherWay(supabase, user.id, otherId);
-          setBlocked(
-            blockedBetween ||
-              Boolean((state as { blocked: boolean } | null)?.blocked) ||
-              (await isConversationBlocked(supabase, row.id)),
-          );
-        }
-
-        await markMessagesRead(supabase, row.id, user.id);
-        const rows = await loadMessages(supabase, row.id, cleared);
-        if (!cancelled) {
-          setMessages(rows);
-          setLoading(false);
-        }
+          if (cancelled) return;
+          if (blockedBetween) {
+            setBlocked(true);
+            return;
+          }
+          const convBlocked = await isConversationBlocked(supabase, row.id);
+          if (!cancelled && convBlocked) setBlocked(true);
+        })();
       } catch {
         if (!cancelled) {
           setError("Sohbet yüklenemedi. Sayfayı yenileyip tekrar dene.");
@@ -319,12 +365,31 @@ export function ChatClient() {
   }, [messages.length]);
 
   async function handleSend() {
+    if (isBot && !(isFbtb && staffRole === "owner")) {
+      setError(isFbtb ? "Bu bota yalnızca kurucu mesaj gönderebilir." : "Lumi Bot'a mesaj gönderemezsin.");
+      return;
+    }
+
     if (!supabase || !user) return;
     // Küfür engellenmez, sansürlenerek gönderilir
     const body = censorProfanity(draft.trim());
     if (!body) return;
     if (blocked) {
       setError("Bu sohbette engelleme var, mesaj gönderilemez.");
+      return;
+    }
+
+    // FBTB komutu: mesaj olarak gitmez, menüyü açar
+    if (isFbtb && body.toLowerCase().replace(/\s+/g, "") === "/botmenu") {
+      setDraft("");
+      setReplyTo(null);
+      setError(null);
+      const { error: cmdError } = await supabase.rpc("fbtb_command", { p_command: "/botmenu" });
+      if (cmdError) {
+        setError(cmdError.message);
+        return;
+      }
+      await refreshRef.current?.();
       return;
     }
 
@@ -562,6 +627,35 @@ export function ChatClient() {
     setReportDone(true);
   }
 
+  async function copyMessageText() {
+    if (!copyMessage) return;
+    const text =
+      copyMessage.body?.trim() ||
+      (copyMessage.listing_ref?.image ? copyMessage.listing_ref.image : "");
+    setCopyMessage(null);
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setInfo("Mesaj kopyalandı.");
+    } catch {
+      setError("Mesaj kopyalanamadı.");
+    }
+  }
+
+  useEffect(() => {
+    if (!imageViewer) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setImageViewer(null);
+    };
+    window.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [imageViewer]);
+
   return (
     <AppShell>
       <div className="mx-auto flex max-w-3xl flex-col">
@@ -589,15 +683,18 @@ export function ChatClient() {
             <div className="min-w-0">
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
                 <span className="truncate">@{other?.username ?? "kullanıcı"}</span>
-                {other?.verified_seller && <VerifiedTick size={13} />}
-                {other?.staff_tag && <StaffBadge tag={other.staff_tag} small />}
+                <CompactTagList staffTag={other?.staff_tag} tags={otherTags} small />
               </p>
-              <p className="text-[0.65rem] text-muted-2">
-                {other?.sales_count ?? 0} başarılı işlem ·{" "}
-                {(other?.review_count ?? 0) > 0 && other?.rating
-                  ? `${Number(other.rating).toFixed(1)} ★`
-                  : "puan yok"}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-1">
+                {!isBot && (
+                  <span className="text-[0.65rem] text-muted-2">
+                    {other?.sales_count ?? 0} işlem
+                    {(other?.review_count ?? 0) > 0 && other?.rating
+                      ? ` · ${Number(other.rating).toFixed(1)} ★`
+                      : ""}
+                  </span>
+                )}
+              </div>
             </div>
             <ChevronRightIcon width={15} height={15} className="shrink-0 text-muted-2" />
           </Link>
@@ -621,13 +718,15 @@ export function ChatClient() {
                   aria-label="Kapat"
                 />
                 <div className="animate-pop absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-xl border border-line bg-surface shadow-2xl">
-                  <button
-                    type="button"
-                    onClick={toggleBlock}
-                    className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-text hover:bg-white/5"
-                  >
-                    <ShieldIcon width={15} height={15} /> {blocked ? "Engeli kaldır" : "Kişiyi engelle"}
-                  </button>
+                  {!isBot && (
+                    <button
+                      type="button"
+                      onClick={toggleBlock}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-text hover:bg-white/5"
+                    >
+                      <ShieldIcon width={15} height={15} /> {blocked ? "Engeli kaldır" : "Kişiyi engelle"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setConfirmClear(true)}
@@ -635,6 +734,18 @@ export function ChatClient() {
                   >
                     <TrashIcon width={15} height={15} /> Sohbeti temizle
                   </button>
+                  {staffRole && conversation && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void navigator.clipboard.writeText(conversation.id);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-text hover:bg-white/5"
+                    >
+                      <span className="font-mono text-[0.7rem]">#</span> Sohbet ID'sini kopyala
+                    </button>
+                  )}
                   {staffRole && (
                     <button
                       type="button"
@@ -647,17 +758,19 @@ export function ChatClient() {
                       <TrashIcon width={15} height={15} /> Tüm mesajları temizle
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setReportOpen(true);
-                      setReportDone(false);
-                    }}
-                    className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-[#ffb3bb] hover:bg-danger/10"
-                  >
-                    <FlagIcon width={15} height={15} /> Bildir
-                  </button>
+                  {!isBot && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setReportOpen(true);
+                        setReportDone(false);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-[0.78rem] text-[#ffb3bb] hover:bg-danger/10"
+                    >
+                      <FlagIcon width={15} height={15} /> Bildir
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -691,6 +804,11 @@ export function ChatClient() {
 
         <div
           ref={listRef}
+          onScroll={() => {
+            listScrolled.current = true;
+            cancelLongPress();
+            setDrag(null);
+          }}
           className="mt-3 h-[52vh] min-h-[260px] space-y-2 overflow-y-auto overscroll-contain rounded-2xl border border-line-soft bg-black/20 p-3 sm:h-[56vh]"
         >
           {loading && <p className="py-8 text-center text-xs text-muted-2">Yükleniyor…</p>}
@@ -707,18 +825,54 @@ export function ChatClient() {
             const quote = message.reply_to;
             const dragging = drag?.id === message.id ? drag.dx : 0;
             const highlighted = highlightId === message.id;
+            const holoClass =
+              !mine && other?.staff_tag
+                ? HOLO_BUBBLE[String(other.staff_tag).toLowerCase()] ?? ""
+                : "";
+            if (message.kind === "fbtb_menu") {
+              return (
+                <div key={message.id} id={`msg-${message.id}`} className="w-full">
+                  <FbtbMenu />
+                </div>
+              );
+            }
+
             return (
               <div
                 key={message.id}
                 id={`msg-${message.id}`}
                 className={`flex ${mine ? "justify-end" : "justify-start"}`}
                 onTouchStart={(event) => {
-                  touchStart.current = { id: message.id, x: event.touches[0].clientX };
+                  if (isBot) return;
+                  const touch = event.touches[0];
+                  listScrolled.current = false;
+                  touchStart.current = { id: message.id, x: touch.clientX, y: touch.clientY };
+                  if (longPress.current.timer) window.clearTimeout(longPress.current.timer);
+                  longPress.current.id = message.id;
+                  longPress.current.timer = window.setTimeout(() => {
+                    longPress.current.timer = null;
+                    // Parmak kaydırma ile hareket ettiyse veya liste kaydıysa menü açılmaz
+                    if (listScrolled.current) return;
+                    const start = touchStart.current;
+                    if (!start || start.id !== message.id) return;
+                    setCopyMessage(message);
+                  }, 620);
                 }}
                 onTouchMove={(event) => {
+                  if (isBot) return;
                   const start = touchStart.current;
                   if (!start || start.id !== message.id) return;
-                  const dx = event.touches[0].clientX - start.x;
+                  const touch = event.touches[0];
+                  const dx = touch.clientX - start.x;
+                  const dy = touch.clientY - start.y;
+                  // Dikey kaydırma da yatay kaydırma da uzun basışı iptal eder
+                  if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+                    cancelLongPress();
+                    if (Math.abs(dy) > 10) {
+                      setDrag(null);
+                      return;
+                    }
+                  }
                   // Kendi mesajımızı sağa, karşı tarafın mesajını sola kaydırınca yanıtlanır
                   if (mine) {
                     if (dx > 6) setDrag({ id: message.id, dx: Math.min(dx, 70) });
@@ -726,7 +880,14 @@ export function ChatClient() {
                     setDrag({ id: message.id, dx: Math.max(dx, -70) });
                   }
                 }}
+                onTouchCancel={() => {
+                  cancelLongPress();
+                  setDrag(null);
+                  touchStart.current = null;
+                }}
                 onTouchEnd={() => {
+                  if (isBot) return;
+                  cancelLongPress();
                   if (drag && drag.id === message.id) {
                     const enough = mine ? drag.dx >= 44 : drag.dx <= -44;
                     if (enough) setReplyTo(message);
@@ -737,10 +898,12 @@ export function ChatClient() {
               >
                 <div
                   style={dragging !== 0 ? { transform: `translateX(${dragging}px)` } : undefined}
-                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-[0.82rem] leading-relaxed transition-transform ${
+                  className={`msg-in max-w-[85%] rounded-2xl px-3 py-2 text-[0.82rem] leading-relaxed transition-transform ${
                     mine
                       ? "rounded-br-md bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8] text-white"
-                      : "rounded-bl-md border border-line bg-surface-2 text-text"
+                      : holoClass
+                        ? `rounded-bl-md text-text bubble-holo ${holoClass}`
+                        : "rounded-bl-md border border-line bg-surface-2 text-text"
                   } ${highlighted ? "ring-2 ring-accent/70" : ""}`}
                 >
                   {(quote?.body || quote?.kind) && (
@@ -750,7 +913,9 @@ export function ChatClient() {
                       className={`mb-1.5 block w-full overflow-hidden rounded-lg border-l-2 px-2 py-1 text-left text-[0.66rem] ${
                         mine
                           ? "border-white/70 bg-black/20 text-white/85"
-                          : "border-accent/70 bg-white/5 text-muted"
+                          : holoClass
+                            ? "border-white/30 bg-black/25 text-white/85"
+                            : "border-accent/70 bg-white/5 text-muted"
                       }`}
                     >
                       <span className="block truncate font-semibold">
@@ -762,8 +927,15 @@ export function ChatClient() {
                     </button>
                   )}
 
-                  {ref?.kind === "image" && ref.image ? (
-                    <a href={ref.image} target="_blank" rel="noreferrer" className="block">
+                  {message.kind && message.kind !== "text" ? (
+                    <BotMessageCard message={message} />
+                  ) : ref?.kind === "image" && ref.image ? (
+                    <button
+                      type="button"
+                      onClick={() => setImageViewer(ref.image ?? null)}
+                      className="block w-full"
+                      aria-label="Görseli tam ekran aç"
+                    >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={ref.image}
@@ -771,7 +943,7 @@ export function ChatClient() {
                         className="max-h-64 w-full rounded-lg object-cover"
                         loading="lazy"
                       />
-                    </a>
+                    </button>
                   ) : ref?.title ? (
                     <a
                       href={ref.id ? `/ilan/goruntule?id=${ref.id}` : undefined}
@@ -875,7 +1047,21 @@ export function ChatClient() {
           </div>
         )}
 
-        <div className="mt-2 flex items-end gap-2 pb-2">
+        {isBot && !(isFbtb && staffRole === "owner") ? (
+          <div className="mt-2 rounded-xl border border-[#8b5cf6]/30 bg-[#8b5cf6]/8 px-3.5 py-3 text-center">
+            <p className="text-[0.75rem] font-semibold text-[#d8c7ff]">🤖 Lumi Bot bir bot hesabıdır</p>
+            <p className="mt-1 text-[0.7rem] leading-relaxed text-muted-2">
+              Bu sohbete mesaj gönderemezsin. Bot sana hoş geldin mesajı, duyuru, anket ve hediye
+              gönderir. Sorun için Diğer → Destek.
+            </p>
+          </div>
+        ) : null}
+
+        <div
+          className={`mt-2 flex items-end gap-2 pb-2 ${
+            isBot && !(isFbtb && staffRole === "owner") ? "hidden" : ""
+          }`}
+        >
           <button
             type="button"
             onClick={() => setPlusOpen((prev) => !prev)}
@@ -1113,6 +1299,133 @@ export function ChatClient() {
         onConfirm={clearChat}
         onCancel={() => setConfirmClear(false)}
       />
+      {copyMessage && (
+        <div className="fixed inset-0 z-[125] flex items-end justify-center sm:items-center">
+          <button
+            type="button"
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={() => setCopyMessage(null)}
+            aria-label="Kapat"
+          />
+          <div className="animate-pop relative w-full max-w-md rounded-t-2xl border border-line bg-surface p-4 sm:rounded-2xl">
+            <p className="text-[0.6rem] font-semibold uppercase tracking-wider text-muted-2">
+              Mesaj
+            </p>
+            <p className="mt-1.5 line-clamp-3 whitespace-pre-line break-words text-[0.8rem] leading-relaxed text-muted">
+              {copyMessage.body?.trim() || "Görsel"}
+            </p>
+
+            <div className="mt-3 grid gap-2">
+              <button
+                type="button"
+                onClick={() => void copyMessageText()}
+                className="btn btn-primary h-10 text-sm"
+              >
+                Kopyala
+              </button>
+              {!isBot && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyTo(copyMessage);
+                    setCopyMessage(null);
+                  }}
+                  className="btn h-10 border border-line bg-white/4 text-sm text-muted"
+                >
+                  Alıntıla
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCopyMessage(null)}
+                className="btn h-10 border border-line bg-white/2 text-sm text-muted-2"
+              >
+                Vazgeç
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {imageViewer && (
+        <ImageViewer src={imageViewer} onClose={() => setImageViewer(null)} />
+      )}
+
+      {copyMessage && (
+        <div className="fixed inset-0 z-[125] flex items-end justify-center sm:items-center">
+          <button
+            type="button"
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={() => setCopyMessage(null)}
+            aria-label="Kapat"
+          />
+          <div className="animate-pop relative w-full max-w-md rounded-t-2xl border border-line bg-surface p-4 sm:rounded-2xl">
+            <p className="text-[0.6rem] font-semibold uppercase tracking-wider text-muted-2">
+              Mesaj
+            </p>
+            <p className="mt-1.5 line-clamp-3 whitespace-pre-line break-words text-[0.8rem] leading-relaxed text-muted">
+              {copyMessage.body?.trim() || "Görsel"}
+            </p>
+
+            <div className="mt-3 grid gap-2">
+              <button
+                type="button"
+                onClick={() => void copyMessageText()}
+                className="btn btn-primary h-10 text-sm"
+              >
+                Kopyala
+              </button>
+              {!isBot && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyTo(copyMessage);
+                    setCopyMessage(null);
+                  }}
+                  className="btn h-10 border border-line bg-white/4 text-sm text-muted"
+                >
+                  Alıntıla
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCopyMessage(null)}
+                className="btn h-10 border border-line bg-white/2 text-sm text-muted-2"
+              >
+                Vazgeç
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {imageViewer && (
+        <div className="fixed inset-0 z-[130] flex flex-col bg-black">
+          <div className="flex items-center justify-end px-3 py-2">
+            <button
+              type="button"
+              onClick={() => setImageViewer(null)}
+              className="flex items-center gap-1 rounded-lg border border-line bg-white/8 px-2.5 py-1.5 text-[0.7rem] font-semibold text-text"
+              aria-label="Geri"
+            >
+              <ChevronLeftIcon width={16} height={16} /> Geri
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setImageViewer(null)}
+            className="flex flex-1 items-center justify-center px-2 pb-6"
+            aria-label="Kapat"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={imageViewer}
+              alt="Görsel"
+              className="max-h-full max-w-full object-contain"
+            />
+          </button>
+        </div>
+      )}
     </AppShell>
   );
 }

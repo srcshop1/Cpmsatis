@@ -22,8 +22,12 @@ import { MemberSearch, type MemberHit } from "@/components/admin/member-search";
 import { deleteAccountAsStaff, purgeOrphanAccounts } from "@/lib/admin";
 import { BanDialog } from "@/components/admin/ban-dialog";
 import { BADGES, badgeLabel } from "@/lib/badges";
+import { currentWeekStart } from "@/lib/showcase";
 import { AdminReviewList } from "@/components/admin/review-admin";
 import { ProfileEditor } from "@/components/admin/profile-editor";
+import { BotPanel } from "@/components/panel/bot-panel";
+import { FbtbPanel } from "@/components/panel/fbtb-panel";
+import { TalkbotPanel } from "@/components/panel/talkbot-panel";
 import { frames as frameList } from "@/lib/frames";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { myStaffRole } from "@/lib/social";
@@ -46,7 +50,11 @@ type Tab =
   | "tags"
   | "roles"
   | "announce"
-  | "stats";
+  | "stats"
+  | "showcase"
+  | "fbtb"
+  | "talkbot"
+  | "bot";
 
 const STATUS_LABELS: Record<string, string> = {
   open: "Açık",
@@ -57,23 +65,98 @@ const STATUS_LABELS: Record<string, string> = {
   rejected: "Reddedildi",
 };
 
-const TABS: { key: Tab; label: string; ownerOnly?: boolean }[] = [
-  { key: "tickets", label: "Destek" },
-  { key: "applications", label: "Onaylı Satıcı" },
-  { key: "featured", label: "Öne Çıkar" },
-  { key: "reports", label: "Bildiriler" },
-  { key: "listings", label: "İlanlar" },
-  { key: "members", label: "Üyeler" },
-  { key: "usersDetails", label: "Kullanıcı Verileri" },
-  { key: "reviewRemove", label: "Değerlendirme Kaldır" },
-  { key: "frames", label: "Çerçeve Ver" },
-  { key: "notify", label: "Bildirim Gönder" },
-  { key: "sales", label: "Satışlar" },
-  { key: "tags", label: "Tag Ver" },
-  { key: "profileEdit", label: "Profil Düzenle", ownerOnly: true },
-  { key: "roles", label: "Moderatör", ownerOnly: true },
-  { key: "announce", label: "Duyuru", ownerOnly: true },
-  { key: "stats", label: "İstatistik" },
+type TabGroup = {
+  key: string;
+  label: string;
+  ownerOnly?: boolean;
+  tabs: { key: Tab; label: string; ownerOnly?: boolean }[];
+};
+
+/** Az sayıda ana kategori; her birinin içinde alt sekmeler var */
+const TAB_GROUPS: TabGroup[] = [
+  {
+    key: "support",
+    label: "Destek & Şikayet",
+    tabs: [
+      { key: "tickets", label: "Destek" },
+      { key: "reports", label: "Şikayetler" },
+    ],
+  },
+  {
+    key: "listings",
+    label: "İlanlar",
+    tabs: [
+      { key: "listings", label: "Tüm ilanlar" },
+      { key: "featured", label: "Öne çıkan" },
+      { key: "showcase", label: "Yetkili vitrini", ownerOnly: true },
+    ],
+  },
+  {
+    key: "members",
+    label: "Üyeler",
+    tabs: [
+      { key: "members", label: "Üyeler" },
+      { key: "usersDetails", label: "Kullanıcı verileri", ownerOnly: true },
+    ],
+  },
+  {
+    key: "sales",
+    label: "Satışlar",
+    tabs: [{ key: "sales", label: "Satışlar" }],
+  },
+  {
+    key: "reviews",
+    label: "Değerlendirme",
+    tabs: [{ key: "reviewRemove", label: "İnceleme & kaldırma" }],
+  },
+  {
+    key: "decor",
+    label: "Çerçeve & Rozet",
+    ownerOnly: true,
+    tabs: [
+      { key: "frames", label: "Çerçeve" },
+      { key: "tags", label: "Rozet" },
+    ],
+  },
+  {
+    key: "applications",
+    label: "Onaylı Satıcı",
+    tabs: [{ key: "applications", label: "Başvurular" }],
+  },
+  {
+    key: "notify",
+    label: "Bildirim",
+    tabs: [{ key: "notify", label: "Gönder", ownerOnly: true }],
+  },
+  {
+    key: "bot",
+    label: "Bot Yönetimi",
+    ownerOnly: true,
+    tabs: [{ key: "bot", label: "Lumi Bot" }],
+  },
+  {
+    key: "fbtb",
+    label: "FBTB Bot Yönetimi",
+    ownerOnly: true,
+    tabs: [{ key: "fbtb", label: "FBTB Botu" }],
+  },
+  {
+    key: "talkbot",
+    label: "TalkBot",
+    ownerOnly: true,
+    tabs: [{ key: "talkbot", label: "TalkBot" }],
+  },
+  {
+    key: "owner",
+    label: "Kurucu",
+    ownerOnly: true,
+    tabs: [
+      { key: "stats", label: "İstatistik" },
+      { key: "roles", label: "Moderatör" },
+      { key: "announce", label: "Duyuru" },
+      { key: "profileEdit", label: "Profil düzenle" },
+    ],
+  },
 ];
 
 type Ticket = {
@@ -139,6 +222,9 @@ type MemberRow = {
   banned: boolean | null;
   banned_until?: string | null;
   ban_reason?: string | null;
+  banned_by?: string | null;
+  is_bot?: boolean | null;
+  hidden_from_panel?: boolean | null;
   created_at: string;
 };
 
@@ -171,10 +257,16 @@ export default function AdminPage() {
   const [detailUser, setDetailUser] = useState<string | null>(null);
   const [frameQuery, setFrameQuery] = useState("");
   const [frameChoice, setFrameChoice] = useState("vip");
+  const [frameMode, setFrameMode] = useState<"give" | "take">("give");
   const [confirmUser, setConfirmUser] = useState<MemberRow | null>(null);
   const [banTarget, setBanTarget] = useState<MemberRow | null>(null);
+  const [banAuthors, setBanAuthors] = useState<Record<string, string>>({});
+  const [allMembers, setAllMembers] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showcasePick, setShowcasePick] = useState<string[]>([]);
+  const [showcaseQuery, setShowcaseQuery] = useState("");
+  const [showcaseBusy, setShowcaseBusy] = useState(false);
 
   const [tagQuery, setTagQuery] = useState("");
   const [tagChoice, setTagChoice] = useState("vip");
@@ -203,6 +295,14 @@ export default function AdminPage() {
   const [featureDays, setFeatureDays] = useState("3");
   const [featurePick, setFeaturePick] = useState<ListingRow | null>(null);
   const [stats, setStats] = useState<Record<string, number>>({});
+  const [summary, setSummary] = useState<{
+    newListings: number;
+    newUsers: number;
+    openTickets: number;
+    openReports: number;
+    pendingReviews: number;
+    suspectSales: number;
+  } | null>(null);
   const [reviewMember, setReviewMember] = useState<MemberHit | null>(null);
   const [closeReportTarget, setCloseReportTarget] = useState<Report | null>(null);
   const [selectedListings, setSelectedListings] = useState<string[]>([]);
@@ -229,6 +329,64 @@ export default function AdminPage() {
       setChecking(false);
     });
   }, [supabase, user]);
+
+  /** Üyeleri çeker: ilk 80 ya da tümü (1000'lik sayfalar). */
+  async function fetchMemberRows(limit: number | "all"): Promise<MemberRow[]> {
+    if (!supabase) return [];
+
+    const fieldSets = [
+      "id, username, email, sales_count, verified_seller, staff_tag, banned, banned_until, ban_reason, banned_by, is_bot, hidden_from_panel, created_at",
+      "id, username, email, sales_count, verified_seller, staff_tag, banned, created_at",
+      "id, username, email, sales_count, verified_seller, created_at",
+    ];
+
+    for (const fields of fieldSets) {
+      const hasFlags = fields.includes("hidden_from_panel");
+
+      const build = (from?: number, to?: number) => {
+        let query = supabase.from("profiles").select(fields);
+        // Botlar hariç; gerçek üyeler (hidden=false) her zaman listede önce gelir,
+        // üretilmiş üyeler ancak "panelde görünsün" seçilmişse arkada görünür.
+        query = query.or("is_bot.eq.false,is_bot.is.null");
+        if (hasFlags) {
+          query = query
+            .order("hidden_from_panel", { ascending: true })
+            .order("created_at", { ascending: false });
+        } else {
+          query = query.order("created_at", { ascending: false });
+        }
+        if (from !== undefined) query = query.range(from, to ?? from);
+        return query;
+      };
+
+      if (limit !== "all") {
+        const res = await build(0, limit - 1);
+        if (!res.error) return (res.data ?? []) as unknown as MemberRow[];
+        continue;
+      }
+
+      const all: MemberRow[] = [];
+      let from = 0;
+      let failed = false;
+
+      for (;;) {
+        const res = await build(from, from + 999);
+        if (res.error) {
+          failed = true;
+          break;
+        }
+        const chunk = (res.data ?? []) as unknown as MemberRow[];
+        all.push(...chunk);
+        if (chunk.length < 1000) break;
+        from += 1000;
+        if (all.length >= 20000) break;
+      }
+
+      if (!failed) return all;
+    }
+
+    return [];
+  }
 
   const loadTab = useCallback(async () => {
     if (!supabase) return;
@@ -292,7 +450,16 @@ export default function AdminPage() {
       );
     }
 
-    if (tab === "listings" || tab === "featured") {
+    if (tab === "showcase") {
+      const { data } = await supabase
+        .from("staff_showcase")
+        .select("listing_id, position, week_start")
+        .eq("week_start", currentWeekStart())
+        .order("position", { ascending: true });
+      setShowcasePick(((data ?? []) as { listing_id: string }[]).map((row) => row.listing_id));
+    }
+
+    if (tab === "listings" || tab === "featured" || tab === "showcase") {
       let { data, error } = await supabase
         .from("listings")
         .select("id, title, price, status, featured_until, categories, seller_id, created_at")
@@ -317,33 +484,23 @@ export default function AdminPage() {
       // Süresi dolmuş askıları kapat
       await supabase.rpc("expire_bans");
 
-      let { data, error } = await supabase
-        .from("profiles")
-        .select(
-          "id, username, email, sales_count, verified_seller, staff_tag, banned, banned_until, ban_reason, created_at",
-        )
-        .order("created_at", { ascending: false })
-        .limit(80);
+      const rows = await fetchMemberRows(allMembers ? "all" : 80);
+      setMembers(rows);
 
-      if (error) {
-        const retry = await supabase
-          .from("profiles")
-          .select("id, username, email, sales_count, verified_seller, staff_tag, banned, created_at")
-          .order("created_at", { ascending: false })
-          .limit(80);
-        data = retry.data as typeof data;
+      // Askıya alan yetkililerin adları
+      const authorIds = Array.from(
+        new Set(rows.map((row) => row.banned_by).filter((id): id is string => Boolean(id))),
+      );
+      if (authorIds.length > 0) {
+        const authors = await supabase.from("profiles").select("id, username").in("id", authorIds);
+        const map: Record<string, string> = {};
+        for (const row of (authors.data ?? []) as { id: string; username: string }[]) {
+          map[row.id] = row.username;
+        }
+        setBanAuthors(map);
+      } else {
+        setBanAuthors({});
       }
-
-      if (!data) {
-        const basic = await supabase
-          .from("profiles")
-          .select("id, username, email, sales_count, verified_seller, created_at")
-          .order("created_at", { ascending: false })
-          .limit(80);
-        data = basic.data as typeof data;
-      }
-
-      setMembers((data ?? []) as unknown as MemberRow[]);
     }
 
     if (tab === "sales") {
@@ -439,11 +596,68 @@ export default function AdminPage() {
         suspectSales: suspectSales ?? 0,
       });
     }
-  }, [supabase, tab, loadProfiles]);
+  }, [supabase, tab, loadProfiles, allMembers]);
 
   useEffect(() => {
     if (role) void loadTab();
   }, [role, loadTab]);
+
+  // "Tümünü göster" açılıp kapandığında listeyi yenile
+  useEffect(() => {
+    if (!role) return;
+    if (tab !== "members" && tab !== "usersDetails") return;
+    void loadTab();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allMembers]);
+
+  // Günün özeti: panel açılır açılmaz tek bakışta durum
+  useEffect(() => {
+    if (!supabase || !role) return;
+    let cancelled = false;
+    const dayAgo = new Date(Date.now() - 86400000).toISOString();
+
+    void (async () => {
+      const [newListings, newUsers, openTickets, openReports, pendingReviews, suspectSales] =
+        await Promise.all([
+          supabase
+            .from("listings")
+            .select("id", { count: "exact", head: true })
+            .gte("created_at", dayAgo),
+          supabase
+            .from("profiles")
+            .select("id", { count: "exact", head: true })
+            .gte("created_at", dayAgo),
+          supabase
+            .from("support_tickets")
+            .select("id", { count: "exact", head: true })
+            .neq("status", "closed"),
+          supabase.from("reports").select("id", { count: "exact", head: true }).neq("status", "closed"),
+          supabase
+            .from("reviews")
+            .select("id", { count: "exact", head: true })
+            .neq("status", "approved"),
+          supabase
+            .from("sales")
+            .select("id", { count: "exact", head: true })
+            .eq("status", "approved")
+            .eq("counted", false),
+        ]);
+
+      if (cancelled) return;
+      setSummary({
+        newListings: newListings.count ?? 0,
+        newUsers: newUsers.count ?? 0,
+        openTickets: openTickets.count ?? 0,
+        openReports: openReports.count ?? 0,
+        pendingReviews: pendingReviews.count ?? 0,
+        suspectSales: suspectSales.count ?? 0,
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase, role]);
 
   /** Kişinin bildirim kutusuna site içi bildirim bırakır */
   async function sendNotification(
@@ -535,6 +749,10 @@ export default function AdminPage() {
 
   async function closeApplication(application: Application, approve: boolean, note: string) {
     if (!supabase) return;
+    if (approve && role !== "owner") {
+      setNotice("Onaylı satıcı onayı yalnızca kurucuya açık.");
+      return;
+    }
     setBusy(application.id);
     setNotice(null);
     const { error } = await supabase
@@ -651,6 +869,33 @@ export default function AdminPage() {
     setBusy(null);
     setNotice(approve ? "İlan öne çıkarıldı." : "Talep reddedildi.");
     await loadTab();
+  }
+
+  /** Bu haftanın yetkili vitrinini kaydeder (boş dizi = vitrin kapalı) */
+  async function saveShowcase(ids: string[]) {
+    if (!supabase) return;
+    setShowcaseBusy(true);
+    setNotice(null);
+
+    const { data, error } = await supabase.rpc("admin_set_showcase", { p_listing_ids: ids });
+
+    setShowcaseBusy(false);
+    if (error) {
+      console.error("[vitrin]", error.message);
+      setNotice(
+        /could not find the function|does not exist|schema cache/i.test(error.message)
+          ? "Vitrin tablosu yok. SQL güncellemesini (5af) çalıştır."
+          : error.message,
+      );
+      return;
+    }
+
+    setShowcasePick(ids);
+    setNotice(
+      Number(data ?? ids.length) > 0
+        ? "Vitrin kaydedildi. Bu hafta ana sayfada görünecek."
+        : "Bu hafta vitrin kapalı. Ana sayfada görünmeyecek.",
+    );
   }
 
   /** Bildiriyi yetkili notuyla kapatır ve bildirene sonuç bildirimi gönderir */
@@ -807,8 +1052,33 @@ export default function AdminPage() {
     userId: string,
     action: "ban" | "unban" | "delete" | "demote",
     days: number | null = null,
+    reason: string | null = null,
   ) {
     if (!supabase) return;
+
+    // Moderatör yalnızca en fazla 7 günlük süreli askı verebilir
+    if (role !== "owner") {
+      if (action === "delete") {
+        setNotice("Hesap silme yalnızca kurucuya açık.");
+        return;
+      }
+      if (action === "unban") {
+        setNotice("Askı kaldırma yalnızca kurucuya açık.");
+        return;
+      }
+      if (action === "demote") {
+        setNotice("Yetki işlemleri yalnızca kurucuya açık.");
+        return;
+      }
+      if (action === "ban") {
+        if (!days || days <= 0) {
+          setNotice("Moderatör yalnızca süreli askı verebilir (1–7 gün).");
+          return;
+        }
+        days = Math.min(7, Math.max(1, Math.round(days)));
+      }
+    }
+
     setBusy(userId);
     setNotice(null);
 
@@ -827,27 +1097,68 @@ export default function AdminPage() {
       errorText = error?.message ?? null;
       message = "Yetki kaldırıldı.";
     } else {
-      const { error } = await supabase.rpc("admin_set_banned", {
+      const banned = action === "ban";
+      const until =
+        banned && days && days > 0
+          ? new Date(Date.now() + days * 86400000).toISOString()
+          : null;
+
+      let { error } = await supabase.rpc("admin_set_banned", {
         p_user: userId,
-        p_banned: action === "ban",
-        p_days: action === "ban" ? days : null,
+        p_banned: banned,
+        p_days: banned ? days : null,
+        p_reason: reason,
       });
 
-      // Eski (tek imzalı) fonksiyon varsa süresiz olarak dene
+      // Eski fonksiyon (sebep parametresi yok) varsa onsuz dene
       if (error && /could not find the function|schema cache|does not exist/i.test(error.message)) {
-        const fallback = await supabase.rpc("admin_set_banned", {
+        const retry = await supabase.rpc("admin_set_banned", {
           p_user: userId,
-          p_banned: action === "ban",
+          p_banned: banned,
+          p_days: banned ? days : null,
         });
-        errorText = fallback.error?.message ?? null;
-      } else {
-        errorText = error?.message ?? null;
+        error = retry.error;
+      }
+
+      // Fonksiyon eski sürümse "kim askıya aldı" alanını elle yaz
+      if (!error) {
+        const me = (await supabase.auth.getUser()).data.user?.id ?? null;
+        if (banned && me) {
+          await supabase.from("profiles").update({ banned_by: me }).eq("id", userId);
+        } else if (!banned) {
+          await supabase.from("profiles").update({ banned_by: null }).eq("id", userId);
+        }
+      }
+
+      // Fonksiyon hiç yoksa doğrudan tabloya yaz (yetkili politikası gerekir)
+      if (error) {
+        const me = (await supabase.auth.getUser()).data.user?.id ?? null;
+        const direct = await supabase
+          .from("profiles")
+          .update({ banned, banned_until: until, ban_reason: reason, banned_by: banned ? me : null })
+          .eq("id", userId)
+          .select("id");
+
+        if (direct.error) {
+          errorText = `${error.message} · ${direct.error.message}`;
+        } else if ((direct.data ?? []).length === 0) {
+          errorText = "Yetki yok: askı işlemi için 5ah SQL bloğunu çalıştır.";
+        } else {
+          errorText = null;
+          if (banned) {
+            await supabase
+              .from("listings")
+              .update({ status: "hidden" })
+              .eq("seller_id", userId)
+              .eq("status", "active");
+          }
+        }
       }
 
       if (!errorText) {
         message =
           action === "unban"
-            ? "Askı kaldırıldı."
+            ? "Askı kaldırıldı. İlanlarını yeniden yayınlayabilir."
             : days && days > 0
               ? `Kullanıcı ${days} gün askıya alındı.`
               : "Kullanıcı kalıcı olarak askıya alındı.";
@@ -856,6 +1167,25 @@ export default function AdminPage() {
 
     setBusy(null);
     setNotice(errorText ? `Hata: ${errorText}` : message);
+    await loadTab();
+  }
+
+  async function repairProfiles() {
+    if (!supabase) return;
+    setBusy("repair");
+    setNotice(null);
+    const { data, error } = await supabase.rpc("admin_repair_profiles");
+    setBusy(null);
+    if (error) {
+      setNotice(`Profil onarımı başarısız: ${error.message}`);
+      return;
+    }
+    const count = Number(data ?? 0);
+    setNotice(
+      count > 0
+        ? `${count} eksik profil oluşturuldu (Google ile açılmış hesaplar).`
+        : "Eksik profil yok, tüm hesaplar listede.",
+    );
     await loadTab();
   }
 
@@ -892,7 +1222,7 @@ export default function AdminPage() {
     setBusy(null);
     setNotice(
       errorText
-        ? "İşlem tamamlanamadı. Lütfen tekrar dene."
+        ? `Etiket işlemi başarısız: ${errorText}`
         : `${remove ? "Kaldırıldı" : "Verildi"}: ${tag}`,
     );
     await loadTab();
@@ -903,8 +1233,20 @@ export default function AdminPage() {
     setBusy(`${userId}-role`);
     setNotice(null);
     const { error } = await supabase.rpc("admin_set_role", { p_user: userId, p_role: role });
+
+    let errorText = error?.message ?? null;
+    if (errorText && /could not find the function|schema cache|does not exist/i.test(errorText)) {
+      const direct = await supabase
+        .from("user_roles")
+        .upsert({ user_id: userId, role, granted_by: user?.id ?? null }, { onConflict: "user_id" });
+      errorText = direct.error?.message ?? null;
+      if (!errorText) {
+        await supabase.from("profiles").update({ staff_tag: role }).eq("id", userId);
+      }
+    }
+
     setBusy(null);
-    setNotice(error ? "Rol verilemedi. Lütfen tekrar dene." : `Rol verildi: ${role}`);
+    setNotice(errorText ? `Rol verilemedi: ${errorText}` : `Rol verildi: ${role}`);
     await loadTab();
   }
 
@@ -913,23 +1255,55 @@ export default function AdminPage() {
     setNotice(null);
     const profile = await findProfile(frameQuery);
     if (!profile) {
-      setNotice("Kullanıcı bulunamadı.");
+      setNotice("Kullanıcı bulunamadı. Kullanıcı adını veya e-postayı tam yaz.");
       return;
     }
     setBusy("frame");
-    const { error } = await supabase.rpc("admin_set_frame", {
+
+    let { error } = await supabase.rpc("admin_set_frame", {
       p_user: profile.id,
       p_frame: frameChoice,
       p_remove: remove,
     });
+
+    // Fonksiyon veritabanında eski/yoksa doğrudan tabloya yaz
+    if (error && /could not find the function|schema cache|does not exist/i.test(error.message)) {
+      const fallback = remove
+        ? await supabase
+            .from("user_frames")
+            .delete()
+            .eq("user_id", profile.id)
+            .eq("frame", frameChoice)
+        : await supabase.from("user_frames").upsert(
+            { user_id: profile.id, frame: frameChoice, granted_by: user?.id ?? null },
+            { onConflict: "user_id,frame", ignoreDuplicates: true },
+          );
+
+      error = fallback.error;
+      if (remove) {
+        await supabase
+          .from("profiles")
+          .update({ equipped_frame: "member" })
+          .eq("id", profile.id)
+          .eq("equipped_frame", frameChoice);
+      }
+    }
+
     setBusy(null);
     if (error) {
       console.error("[cerceve]", error.message);
-      setNotice("Çerçeve kaydedilemedi. Lütfen tekrar dene.");
+      const text = error.message ?? "";
+      if (/check constraint/i.test(text)) {
+        setNotice("Bu çerçeve türü veritabanında henüz açık değil. SQL güncellemesini çalıştır.");
+      } else if (/[çğıöşüÇĞİÖŞÜ]/.test(text)) {
+        setNotice(text);
+      } else {
+        setNotice("Çerçeve kaydedilemedi. Lütfen tekrar dene.");
+      }
       return;
     }
     setNotice(
-      `${remove ? "Kaldırıldı" : "Verildi"}: @${profile.username} → ${
+      `${remove ? "Alındı" : "Verildi"}: @${profile.username} → ${
         frameList.find((frame) => frame.slug === frameChoice)?.name ?? frameChoice
       }`,
     );
@@ -937,15 +1311,20 @@ export default function AdminPage() {
 
   async function findProfile(query: string) {
     if (!supabase) return null;
-    const value = query.trim();
+    const value = query.trim().replace(/^@/, "");
     if (!value) return null;
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("profiles")
       .select("id, username, email")
-      .or(`username.ilike.${value},email.ilike.${value}`)
+      .or(`username.ilike.%${value}%,email.ilike.${value}`)
       .limit(1)
       .maybeSingle();
+
+    if (error) {
+      console.error("[uye-ara]", error.message);
+      return null;
+    }
 
     return (data as ProfileRow | null) ?? null;
   }
@@ -976,9 +1355,7 @@ export default function AdminPage() {
 
       setBusy(null);
       if (fallback.error) {
-        setNotice(
-          "Etiket kaydedilemedi. Lütfen tekrar dene.",
-        );
+        setNotice(`Etiket kaydedilemedi: ${fallback.error.message}`);
         return;
       }
       if (tagChoice === "verified_seller") {
@@ -996,7 +1373,7 @@ export default function AdminPage() {
     setBusy(null);
     setNotice(
       error
-        ? "İşlem tamamlanamadı. Lütfen tekrar dene."
+        ? `Etiket işlemi başarısız: ${error.message}`
         : `${remove ? "Kaldırıldı" : "Verildi"}: @${profile.username} → ${badgeLabel(tagChoice)}`,
     );
   }
@@ -1016,9 +1393,7 @@ export default function AdminPage() {
     });
     setBusy(null);
     setNotice(
-      error
-        ? "İşlem tamamlanamadı. Lütfen tekrar dene."
-        : `@${profile.username} artık ${roleChoice}.`,
+      error ? `Rol verilemedi: ${error.message}` : `@${profile.username} artık ${roleChoice}.`,
     );
   }
 
@@ -1092,7 +1467,11 @@ export default function AdminPage() {
     );
   }
 
-  const visibleTabs = TABS.filter((item) => !item.ownerOnly || role === "owner");
+  const canSee = (item: { ownerOnly?: boolean }) => !item.ownerOnly || role === "owner";
+  const visibleGroups = TAB_GROUPS.filter((group) => !group.ownerOnly || role === "owner")
+    .map((group) => ({ ...group, tabs: group.tabs.filter(canSee) }))
+    .filter((group) => group.tabs.length > 0);
+  const activeGroup = visibleGroups.find((group) => group.tabs.some((item) => item.key === tab));
 
   return (
     <AppShell>
@@ -1114,18 +1493,64 @@ export default function AdminPage() {
         </div>
       )}
 
+      {summary && (
+        <div className="mt-3 grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+          {[
+            { label: "Bugün ilan", value: summary.newListings, tab: "listings" as Tab },
+            { label: "Bugün üye", value: summary.newUsers, tab: "members" as Tab },
+            { label: "Destek", value: summary.openTickets, tab: "tickets" as Tab },
+            { label: "Bildiri", value: summary.openReports, tab: "reports" as Tab },
+            { label: "İncelemede", value: summary.pendingReviews, tab: "reviewRemove" as Tab },
+            { label: "Sayılmayan", value: summary.suspectSales, tab: "sales" as Tab },
+          ].map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => setTab(item.tab)}
+              className={`rounded-xl border px-2 py-2 text-left transition ${
+                item.value > 0
+                  ? "border-accent/35 bg-accent/8 hover:bg-accent/12"
+                  : "border-line bg-white/3 hover:bg-white/6"
+              }`}
+            >
+              <span className="block text-[0.85rem] font-extrabold leading-none">{item.value}</span>
+              <span className="mt-1 block text-[0.58rem] leading-tight text-muted-2">{item.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="mt-4 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-        {visibleTabs.map((item) => (
+        {visibleGroups.map((group) => (
           <button
-            key={item.key}
+            key={group.key}
             type="button"
-            onClick={() => setTab(item.key)}
-            className={`chip whitespace-nowrap ${tab === item.key ? "chip-active" : ""}`}
+            onClick={() => setTab(group.tabs[0].key)}
+            className={`chip whitespace-nowrap ${
+              activeGroup?.key === group.key ? "chip-active" : ""
+            }`}
           >
-            {item.label}
+            {group.label}
           </button>
         ))}
       </div>
+
+      {activeGroup && activeGroup.tabs.length > 1 && (
+        <div className="mt-2 flex gap-1.5 rounded-xl border border-line-soft bg-white/3 p-1">
+          {activeGroup.tabs.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={`flex-1 rounded-lg px-2 py-1.5 text-[0.68rem] font-semibold transition ${
+                tab === item.key ? "bg-accent/15 text-accent" : "text-muted hover:text-text"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="mt-4 space-y-3">
         {tab === "tickets" && (
@@ -1135,7 +1560,7 @@ export default function AdminPage() {
               <div key={ticket.id} className="card p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold">{ticket.title}</p>
+                    <p className="selectable text-sm font-semibold">{ticket.title}</p>
                     <p className="mt-0.5 text-[0.68rem] text-muted-2">
                       @{profiles[ticket.user_id]?.username ?? "kullanıcı"} ·{" "}
                       {new Date(ticket.created_at).toLocaleString("tr-TR")}
@@ -1145,11 +1570,11 @@ export default function AdminPage() {
                     {STATUS_LABELS[ticket.status] ?? ticket.status}
                   </span>
                 </div>
-                <p className="mt-2 whitespace-pre-wrap text-[0.78rem] leading-relaxed text-muted">
+                <p className="selectable mt-2 whitespace-pre-wrap text-[0.78rem] leading-relaxed text-muted">
                   {ticket.description}
                 </p>
                 {ticket.admin_note && (
-                  <p className="mt-2 whitespace-pre-wrap rounded-lg border border-line-soft bg-white/4 px-3 py-2 text-[0.72rem] leading-relaxed text-muted-2">
+                  <p className="selectable mt-2 whitespace-pre-wrap rounded-lg border border-line-soft bg-white/4 px-3 py-2 text-[0.72rem] leading-relaxed text-muted-2">
                     <span className="font-semibold text-text">Yetkili mesajı: </span>
                     {ticket.admin_note}
                   </p>
@@ -1215,7 +1640,7 @@ export default function AdminPage() {
                   </span>
                 </div>
                 {application.note && (
-                  <p className="mt-2 whitespace-pre-wrap rounded-lg border border-line-soft bg-white/4 px-3 py-2 text-[0.72rem] leading-relaxed text-muted-2">
+                  <p className="selectable mt-2 whitespace-pre-wrap rounded-lg border border-line-soft bg-white/4 px-3 py-2 text-[0.72rem] leading-relaxed text-muted-2">
                     <span className="font-semibold text-text">Yetkili notu: </span>
                     {application.note}
                   </p>
@@ -1261,8 +1686,148 @@ export default function AdminPage() {
           </>
         )}
 
+        {tab === "showcase" && role === "owner" && (
+          <div className="card p-4">
+            <h2 className="text-sm font-bold">Yetkili Vitrini</h2>
+            <p className="mt-1 text-[0.7rem] leading-relaxed text-muted-2">
+              Her hafta en fazla 3 ilan seç. Seçim yapmazsan vitrin ana sayfada hiç görünmez.
+              Seçim sadece o hafta geçerli; hafta bitince yeniden seçmen gerekir.
+            </p>
+
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {[0, 1, 2].map((slot) => {
+                const pickedId = showcasePick[slot];
+                const picked = listings.find((listing) => listing.id === pickedId);
+                return (
+                  <div
+                    key={slot}
+                    className={`rounded-xl border px-3 py-2 ${
+                      picked
+                        ? "border-accent/50 bg-accent/10"
+                        : "border-dashed border-line bg-white/2"
+                    }`}
+                  >
+                    <p className="text-[0.58rem] font-semibold uppercase tracking-wider text-muted-2">
+                      {slot + 1}. sıra
+                    </p>
+                    {picked ? (
+                      <div className="mt-1 flex items-start gap-1.5">
+                        <span className="min-w-0 flex-1 text-[0.72rem] font-semibold leading-snug">
+                          {picked.title}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowcasePick((prev) => prev.filter((id) => id !== pickedId))
+                          }
+                          className="shrink-0 text-muted-2 hover:text-danger"
+                          aria-label="Seçimi kaldır"
+                        >
+                          <XIcon width={12} height={12} />
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-[0.7rem] text-muted-2">boş</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <input
+              className="field mt-3"
+              value={showcaseQuery}
+              onChange={(event) => setShowcaseQuery(event.target.value)}
+              placeholder="ilan başlığı veya @satıcı ile ara"
+            />
+
+            <div className="mt-2 max-h-64 space-y-1.5 overflow-y-auto">
+              {(() => {
+                const needle = showcaseQuery.trim().toLocaleLowerCase("tr").replace("@", "");
+                const rows = listings
+                  .filter((listing) => listing.status === "active")
+                  .filter((listing) => {
+                    if (!needle) return true;
+                    return (
+                      listing.title.toLocaleLowerCase("tr").includes(needle) ||
+                      (profiles[listing.seller_id]?.username ?? "")
+                        .toLocaleLowerCase("tr")
+                        .includes(needle)
+                    );
+                  })
+                  .slice(0, 40);
+
+                if (rows.length === 0) {
+                  return (
+                    <p className="px-1 py-2 text-[0.72rem] text-muted-2">
+                      Uygun yayında ilan bulunamadı.
+                    </p>
+                  );
+                }
+
+                return rows.map((listing) => {
+                  const selected = showcasePick.includes(listing.id);
+                  const full = showcasePick.length >= 3 && !selected;
+                  return (
+                    <button
+                      key={listing.id}
+                      type="button"
+                      disabled={full}
+                      onClick={() =>
+                        setShowcasePick((prev) =>
+                          prev.includes(listing.id)
+                            ? prev.filter((id) => id !== listing.id)
+                            : prev.length >= 3
+                              ? prev
+                              : [...prev, listing.id],
+                        )
+                      }
+                      className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left transition disabled:opacity-40 ${
+                        selected
+                          ? "border-accent/60 bg-accent/15"
+                          : "border-line bg-white/4 hover:border-line-soft"
+                      }`}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[0.78rem] font-semibold">
+                          {listing.title}
+                        </span>
+                        <span className="block truncate text-[0.66rem] text-muted-2">
+                          @{profiles[listing.seller_id]?.username ?? "satıcı"} ·{" "}
+                          <Price value={listing.price} iconSize={11} />
+                        </span>
+                      </span>
+                      {selected && <CheckIcon width={14} height={14} className="shrink-0 text-accent" />}
+                    </button>
+                  );
+                });
+              })()}
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => void saveShowcase(showcasePick)}
+                disabled={showcaseBusy}
+                className="btn btn-primary h-10 flex-1 text-[0.78rem]"
+              >
+                {showcaseBusy ? <Spinner /> : `Vitrini kaydet (${showcasePick.length}/3)`}
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveShowcase([])}
+                disabled={showcaseBusy || showcasePick.length === 0}
+                className="btn h-10 border border-line bg-white/4 px-3 text-[0.78rem] text-muted"
+              >
+                Haftayı kapat
+              </button>
+            </div>
+          </div>
+        )}
+
         {tab === "featured" && (
           <>
+            {role === "owner" && (
             <div className="card p-4">
               <h2 className="text-sm font-bold">İlanı öne çıkar</h2>
               <p className="mt-1 text-[0.7rem] text-muted-2">
@@ -1368,6 +1933,7 @@ export default function AdminPage() {
                 <p className="mt-2 truncate text-[0.7rem] text-accent">Seçili: {featurePick.title}</p>
               )}
             </div>
+            )}
 
             <h2 className="pt-1 text-[0.72rem] font-bold uppercase tracking-wide text-muted-2">
               Gelen talepler
@@ -1386,7 +1952,11 @@ export default function AdminPage() {
                     İlanı görüntüle
                   </Link>
                 </div>
-                {request.status === "pending" ? (
+                {request.status === "pending" && role !== "owner" ? (
+                  <span className="badge border border-line bg-white/4 text-[0.6rem] text-muted">
+                    Kurucu onayı bekliyor
+                  </span>
+                ) : request.status === "pending" ? (
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -1455,7 +2025,7 @@ export default function AdminPage() {
                   </p>
                 )}
                 {report.admin_note && (
-                  <p className="mt-2 whitespace-pre-wrap rounded-lg border border-line-soft bg-white/4 px-3 py-2 text-[0.72rem] leading-relaxed text-muted-2">
+                  <p className="selectable mt-2 whitespace-pre-wrap rounded-lg border border-line-soft bg-white/4 px-3 py-2 text-[0.72rem] leading-relaxed text-muted-2">
                     <span className="font-semibold text-text">Yetkili mesajı: </span>
                     {report.admin_note}
                   </p>
@@ -1633,6 +2203,23 @@ export default function AdminPage() {
               placeholder="Üye ara (kullanıcı adı)"
             />
 
+            <button
+              type="button"
+              onClick={() => setAllMembers((value) => !value)}
+              className="chip px-2.5 py-1.5 text-[0.66rem]"
+            >
+              {allMembers ? "İlk 80'e dön" : "Tümünü göster (tüm hesaplar)"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void repairProfiles()}
+              disabled={busy === "repair"}
+              className="chip px-2.5 py-1.5 text-[0.66rem]"
+            >
+              {busy === "repair" ? "Onarılıyor…" : "Eksik hesapları listeye ekle (Google)"}
+            </button>
+
             {role === "owner" && (
               <button
                 type="button"
@@ -1686,9 +2273,22 @@ export default function AdminPage() {
                         )}
                       </p>
                       <p className="mt-0.5 truncate text-[0.68rem] text-muted-2">
-                        {member.email ?? "e-posta yok"} · {member.sales_count ?? 0} işlem ·{" "}
+                        {role === "owner" ? `${member.email ?? "e-posta yok"} · ` : ""}
+                        {member.sales_count ?? 0} işlem ·{" "}
                         {new Date(member.created_at).toLocaleDateString("tr-TR")}
                       </p>
+                      {member.banned && (
+                        <p className="mt-1 text-[0.66rem] leading-relaxed text-[#ffb3bb]">
+                          {member.banned_until
+                            ? `${new Date(member.banned_until).toLocaleDateString("tr-TR")} tarihine kadar`
+                            : "Süresiz"}{" "}
+                          askıda
+                          {member.ban_reason ? ` · ${member.ban_reason}` : ""}
+                          {member.banned_by
+                            ? ` · askıya alan: @${banAuthors[member.banned_by] ?? "yetkili"}`
+                            : ""}
+                        </p>
+                      )}
                     </div>
                     <Link
                       href={`/ilanlar?q=${encodeURIComponent(member.username)}`}
@@ -1699,52 +2299,72 @@ export default function AdminPage() {
                   </div>
 
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        tagMember(member.id, "verified_seller", Boolean(member.verified_seller))
-                      }
-                      disabled={busy === `${member.id}-verified_seller`}
-                      className="chip px-2 py-1 text-[0.65rem]"
-                    >
-                      {member.verified_seller ? "Onaylı satıcıyı kaldır" : "Onaylı Satıcı yap"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => tagMember(member.id, "vip", false)}
-                      disabled={busy === `${member.id}-vip`}
-                      className="chip px-2 py-1 text-[0.65rem]"
-                    >
-                      VIP ver
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => tagMember(member.id, "premium", false)}
-                      disabled={busy === `${member.id}-premium`}
-                      className="chip px-2 py-1 text-[0.65rem]"
-                    >
-                      Premium ver
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        member.banned ? void adminMember(member.id, "unban") : setBanTarget(member)
-                      }
-                      disabled={busy === member.id}
-                      className="chip px-2 py-1 text-[0.65rem]"
-                    >
-                      {member.banned ? "Askıyı kaldır" : "Askıya Al"}
-                    </button>
                     {role === "owner" && (
                       <>
                         <button
                           type="button"
-                          onClick={() => setMemberRole(member.id, "moderator")}
-                          disabled={busy === `${member.id}-role`}
+                          onClick={() =>
+                            tagMember(member.id, "verified_seller", Boolean(member.verified_seller))
+                          }
+                          disabled={busy === `${member.id}-verified_seller`}
                           className="chip px-2 py-1 text-[0.65rem]"
                         >
-                          Moderatör yap
+                          {member.verified_seller ? "Onaylı satıcıyı kaldır" : "Onaylı Satıcı yap"}
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => tagMember(member.id, "vip", false)}
+                          disabled={busy === `${member.id}-vip`}
+                          className="chip px-2 py-1 text-[0.65rem]"
+                        >
+                          VIP ver
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => tagMember(member.id, "premium", false)}
+                          disabled={busy === `${member.id}-premium`}
+                          className="chip px-2 py-1 text-[0.65rem]"
+                        >
+                          Premium ver
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setBanTarget(member)}
+                      disabled={busy === member.id || Boolean(member.banned)}
+                      className={`chip px-2 py-1 text-[0.65rem] ${
+                        member.banned ? "opacity-40" : ""
+                      }`}
+                      title={member.banned ? "Kullanıcı zaten askıda" : "Askıya al"}
+                    >
+                      Askıya Al
+                    </button>
+                    {role === "owner" && (
+                      <button
+                        type="button"
+                        onClick={() => void adminMember(member.id, "unban")}
+                        disabled={busy === member.id || !member.banned}
+                        className={`chip px-2 py-1 text-[0.65rem] ${
+                          member.banned ? "" : "opacity-40"
+                        }`}
+                        title={member.banned ? "Askıyı kaldır" : "Kullanıcı askıda değil"}
+                      >
+                        Askıdan Kaldır
+                      </button>
+                    )}
+                    {role === "owner" && (
+                      <>
+                        {member.id !== user?.id && (
+                          <button
+                            type="button"
+                            onClick={() => setMemberRole(member.id, "moderator")}
+                            disabled={busy === `${member.id}-role`}
+                            className="chip px-2 py-1 text-[0.65rem]"
+                          >
+                            Moderatör yap
+                          </button>
+                        )}
                         {member.staff_tag === "moderator" && (
                           <button
                             type="button"
@@ -1757,7 +2377,7 @@ export default function AdminPage() {
                         )}
                       </>
                     )}
-                    {member.id !== user?.id && member.staff_tag !== "owner" && (
+                    {role === "owner" && member.id !== user?.id && member.staff_tag !== "owner" && (
                       <button
                         type="button"
                         onClick={() => setConfirmUser(member)}
@@ -1795,14 +2415,16 @@ export default function AdminPage() {
                 {(sale.counted ?? true) === false && sale.flag_reason && (
                   <span className="text-[0.6rem] text-[#ffd166]">şüphe: {sale.flag_reason}</span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => void toggleSaleCounted(sale)}
-                  disabled={busy === sale.id}
-                  className="chip px-2 py-1 text-[0.62rem]"
-                >
-                  {(sale.counted ?? true) ? "Sayma" : "Başarılı say"}
-                </button>
+                {role === "owner" && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleSaleCounted(sale)}
+                    disabled={busy === sale.id}
+                    className="chip px-2 py-1 text-[0.62rem]"
+                  >
+                    {(sale.counted ?? true) ? "Sayma" : "Başarılı say"}
+                  </button>
+                )}
                 <Link
                   href={`/ilan/goruntule?id=${sale.listing_id}`}
                   className="text-[0.68rem] text-accent hover:underline"
@@ -1878,54 +2500,94 @@ export default function AdminPage() {
 
         {tab === "profileEdit" && role === "owner" && <ProfileEditor />}
 
-        {tab === "frames" && (
+        {tab === "frames" && role === "owner" && (
           <div className="card p-4">
-            <h2 className="text-sm font-bold">Çerçeve Ver</h2>
+            <h2 className="text-sm font-bold">Çerçeve</h2>
             <p className="mt-1 text-[0.7rem] text-muted-2">
-              Kullanıcı adı veya e-posta yaz, çerçeve seç. Verilen çerçeve kişinin profilinde
-              seçilebilir olur.
+              Kullanıcı adı veya e-posta yaz, çerçeve seç. Verirsen kişi o çerçeveyi takabilir,
+              alırsan kişiden kalkar.
             </p>
+
+            <div className="mt-3 flex gap-1.5 rounded-xl border border-line-soft bg-white/3 p-1">
+              {[
+                { key: "give" as const, label: "Çerçeve Ver" },
+                { key: "take" as const, label: "Çerçeve Al" },
+              ].map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setFrameMode(item.key)}
+                  className={`flex-1 rounded-lg px-2 py-1.5 text-[0.7rem] font-semibold transition ${
+                    frameMode === item.key ? "bg-accent/15 text-accent" : "text-muted hover:text-text"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
             <input
               className="field mt-3"
               value={frameQuery}
               onChange={(event) => setFrameQuery(event.target.value)}
               placeholder="kullanıcı adı veya e-posta"
             />
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {frameList.map((frame) => (
-                <button
-                  key={frame.slug}
-                  type="button"
-                  onClick={() => setFrameChoice(frame.slug)}
-                  className={`chip ${frameChoice === frame.slug ? "chip-active" : ""}`}
-                >
-                  <span
-                    className={`inline-block h-2.5 w-2.5 rounded-full bg-gradient-to-br ${frame.tone}`}
-                  />
-                  {frame.name}
-                </button>
-              ))}
+
+            <p className="mt-3 text-[0.62rem] font-semibold uppercase tracking-wide text-muted-2">
+              Tag çerçeveleri
+            </p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {frameList
+                .filter((frame) => frame.category === "tag")
+                .map((frame) => (
+                  <button
+                    key={frame.slug}
+                    type="button"
+                    onClick={() => setFrameChoice(frame.slug)}
+                    className={`chip ${frameChoice === frame.slug ? "chip-active" : ""}`}
+                  >
+                    {frame.name}
+                  </button>
+                ))}
             </div>
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                onClick={() => grantFrame(false)}
-                disabled={busy === "frame"}
-                className="btn btn-primary h-10 flex-1 text-sm"
-              >
-                {busy === "frame" ? <Spinner /> : "Çerçeve Ver"}
-              </button>
-              <button
-                type="button"
-                onClick={() => grantFrame(true)}
-                disabled={busy === "frame"}
-                className="btn btn-ghost h-10 flex-1 text-sm"
-              >
-                Kaldır
-              </button>
+
+            <p className="mt-3 text-[0.62rem] font-semibold uppercase tracking-wide text-muted-2">
+              Başarı çerçeveleri
+            </p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {frameList
+                .filter((frame) => frame.category === "achievement")
+                .map((frame) => (
+                  <button
+                    key={frame.slug}
+                    type="button"
+                    onClick={() => setFrameChoice(frame.slug)}
+                    className={`chip ${frameChoice === frame.slug ? "chip-active" : ""}`}
+                  >
+                    {frame.name}
+                  </button>
+                ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => grantFrame(frameMode === "take")}
+              disabled={busy === "frame"}
+              className={`mt-4 h-10 w-full rounded-xl text-sm font-semibold transition disabled:opacity-60 ${
+                frameMode === "take"
+                  ? "border border-danger/35 bg-danger/10 text-[#ffb3bb] hover:bg-danger/18"
+                  : "btn btn-primary"
+              }`}
+            >
+              {busy === "frame" ? <Spinner /> : frameMode === "take" ? "Çerçeveyi Al" : "Çerçeve Ver"}
+            </button>
           </div>
         )}
+
+        {tab === "bot" && role === "owner" && <BotPanel />}
+
+        {tab === "fbtb" && role === "owner" && <FbtbPanel />}
+        {tab === "talkbot" && role === "owner" && <TalkbotPanel />}
 
         {tab === "notify" && (
           <div className="card p-4">
@@ -2158,6 +2820,7 @@ export default function AdminPage() {
       {detailUser && (
         <MemberDetail
           userId={detailUser}
+          canManage={role === "owner"}
           onClose={() => setDetailUser(null)}
           onDeleted={() => {
             setDetailUser(null);
@@ -2193,10 +2856,14 @@ export default function AdminPage() {
             ? `@${profiles[closeApplicationTarget.user_id]?.username ?? "kullanıcı"} kişisine sonuç bildirimi gidecek.`
             : undefined
         }
-        options={[
-          { key: "approved", label: "Geçti" },
-          { key: "rejected", label: "Kaldı" },
-        ]}
+        options={
+          role === "owner"
+            ? [
+                { key: "approved", label: "Geçti" },
+                { key: "rejected", label: "Kaldı" },
+              ]
+            : [{ key: "rejected", label: "Reddet" }]
+        }
         confirmLabel="Sonuçlandır ve Gönder"
         busy={Boolean(closeApplicationTarget && busy === closeApplicationTarget.id)}
         onSubmit={({ note, choice }) => {
@@ -2254,10 +2921,12 @@ export default function AdminPage() {
         open={Boolean(banTarget)}
         username={banTarget?.username ?? null}
         busy={Boolean(banTarget && busy === banTarget.id)}
-        onConfirm={(days) => {
+        allowPermanent={role === "owner"}
+        maxDays={role === "owner" ? 3650 : 7}
+        onConfirm={(days, reason) => {
           const target = banTarget;
           setBanTarget(null);
-          if (target) void adminMember(target.id, "ban", days);
+          if (target) void adminMember(target.id, "ban", days, reason);
         }}
         onCancel={() => setBanTarget(null)}
       />
