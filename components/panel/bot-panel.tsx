@@ -6,13 +6,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { RichEditor, htmlToPlain } from "@/components/rich-text/rich-editor";
 import { frames as allFrames } from "@/lib/frames";
 import { BOT_AVATAR, BOT_ID } from "@/lib/bot";
+import { TakipKazanPanel } from "@/components/panel/takip-kazan-panel";
 import { CheckIcon, TrashIcon, UsersIcon } from "@/components/icons";
 
 /* ------------------------------------------------------------------ */
 /*  Tipler                                                             */
 /* ------------------------------------------------------------------ */
 
-type SubTab = "dm" | "sent" | "survey" | "question" | "gift" | "profile";
+type SubTab = "dm" | "sent" | "survey" | "question" | "gift" | "follow" | "profile";
 
 type BotMessageRow = {
   id: string;
@@ -184,6 +185,7 @@ export function BotPanel() {
     { key: "survey", label: "Anket" },
     { key: "question", label: "Soru Sor" },
     { key: "gift", label: "Drop Gift" },
+    { key: "follow", label: "Takip Et · Kazan" },
     { key: "profile", label: "Bot Profili" },
   ];
 
@@ -238,6 +240,7 @@ export function BotPanel() {
       {sub === "survey" && <SurveyPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
       {sub === "question" && <QuestionPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
       {sub === "gift" && <GiftPanel client={client} call={call} setBusy={setBusy} busy={busy} setNotice={setNotice} setError={setError} />}
+      {sub === "follow" && <TakipKazanPanel />}
       {sub === "profile" && <BotProfilePanel client={client} call={call} setNotice={setNotice} setError={setError} />}
     </div>
   );

@@ -4,6 +4,7 @@ import { AuthProvider } from "@/components/auth/auth-provider";
 import { BanGate } from "@/components/ban-gate";
 import { PwaSetup } from "@/components/pwa";
 import { LanguageProvider } from "@/lib/i18n";
+import { AutoTranslate } from "@/components/i18n/auto-translate";
 import "./globals.css";
 
 const SITE_URL = (
@@ -70,6 +71,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="tr">
       <body className="min-h-screen antialiased">
         <LanguageProvider>
+        <AutoTranslate />
         <PwaSetup />
         <AppErrorGuard />
         <AuthProvider>
