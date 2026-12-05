@@ -20,6 +20,7 @@ import {
 } from "@/components/icons";
 import { Spinner } from "@/components/ui/spinner";
 import { FollowCard } from "@/components/follow-card";
+import { LanguagePicker, useLang } from "@/lib/i18n";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { blobToDataUrl, prepareAvatar, storageErrorMessage } from "@/lib/image";
 import { MAX_USERNAME_LENGTH, validateUsername } from "@/lib/validation";
@@ -50,6 +51,7 @@ import { cooldownSeconds, registerSend } from "@/lib/otp";
 
 
 export default function ProfilePage() {
+  const { t } = useLang();
   const router = useRouter();
   const { user, refreshUser, signOut } = useAuth();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
@@ -367,8 +369,18 @@ export default function ProfilePage() {
 
   return (
     <AppShell>
-      <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">Profil</h1>
-      <p className="mt-1 text-xs text-muted-2 sm:text-sm">Hesap bilgilerin ve görünümün</p>
+      <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{t("nav.profile")}</h1>
+      <p className="mt-1 text-xs text-muted-2 sm:text-sm">{t("profile.subtitle")}</p>
+
+      <section className="mt-3 card p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold">{t("profile.language")}</h2>
+          <span className="text-[0.68rem] text-muted-2">{t("profile.languageDesc")}</span>
+        </div>
+        <div className="mt-2">
+          <LanguagePicker />
+        </div>
+      </section>
 
       <div className="mt-3 grid grid-cols-3 gap-2">
         <Link
