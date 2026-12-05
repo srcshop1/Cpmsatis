@@ -172,12 +172,25 @@ export function TalkbotPanel() {
       });
       siteClient.current = client;
 
-      const { data: signed, error: signError } = await client.auth.signInWithPassword({
-        email,
-        password,
-      });
-      if (signError) throw new Error(`Giriş yapılamadı: ${signError.message}`);
-      const asUser = signed.user;
+      let sign = await client.auth.signInWithPassword({ email, password });
+
+      // İlk giriş hatası: kaydı onar (token alanları / identity) ve bir kez daha dene
+      if (sign.error) {
+        await supabase.rpc("talkbot_repair", { p_name: name });
+        sign = await client.auth.signInWithPassword({ email, password });
+      }
+
+      if (sign.error) {
+        const msg = sign.error.message;
+        if (/database error querying schema|invalid login credentials|invalid_credentials/i.test(msg)) {
+          throw new Error(
+            "Giriş yapılamadı. Panel onarımı denedi ama olmadı: talkbot-login-v2.sql çalıştır, sonra hesabı /sil + /olustur ile yenile.",
+          );
+        }
+        throw new Error(`Giriş yapılamadı: ${msg}`);
+      }
+
+      const asUser = sign.data.user;
       if (!asUser) throw new Error("Oturum açılamadı.");
 
       const [{ data: profileRow }, { data: listingRows }, { data: notifRows }, { data: convRows }] =
