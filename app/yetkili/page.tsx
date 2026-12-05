@@ -28,6 +28,7 @@ import { ProfileEditor } from "@/components/admin/profile-editor";
 import { BotPanel } from "@/components/panel/bot-panel";
 import { FbtbPanel } from "@/components/panel/fbtb-panel";
 import { TalkbotPanel } from "@/components/panel/talkbot-panel";
+import { NotifyPanel } from "@/components/panel/notify-panel";
 import { frames as frameList } from "@/lib/frames";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { myStaffRole } from "@/lib/social";
@@ -2590,48 +2591,7 @@ export default function AdminPage() {
         {tab === "talkbot" && role === "owner" && <TalkbotPanel />}
 
         {tab === "notify" && (
-          <div className="card p-4">
-            <h2 className="text-sm font-bold">Bildirim Gönder</h2>
-            <p className="mt-1 text-[0.7rem] text-muted-2">
-              Kullanıcı adı veya e-posta yaz, başlık ve mesajı gir. Bildirim kişinin bildirim
-              kutusuna düşer.
-            </p>
-            <input
-              className="field mt-3"
-              value={notifyQuery}
-              onChange={(event) => setNotifyQuery(event.target.value)}
-              placeholder="kullanıcı adı veya e-posta"
-            />
-            <input
-              className="field mt-2"
-              value={notifyTitle}
-              onChange={(event) => setNotifyTitle(event.target.value)}
-              maxLength={120}
-              placeholder="Bildirim başlığı"
-            />
-            <textarea
-              className="field mt-2 resize-none text-[0.8rem] leading-relaxed"
-              value={notifyBody}
-              onChange={(event) => setNotifyBody(event.target.value)}
-              rows={5}
-              maxLength={500}
-              placeholder="Bildirim mesajı (istersen boş bırak)"
-            />
-            <p className="mt-1 text-right text-[0.62rem] text-muted-2">{notifyBody.length}/500</p>
-            <button
-              type="button"
-              onClick={sendManualNotification}
-              disabled={busy === "notify"}
-              className="btn btn-primary mt-2 h-10 w-full text-sm"
-            >
-              {busy === "notify" ? <Spinner /> : <><BellIcon width={14} height={14} /> Bildirim Gönder</>}
-            </button>
-            {notifyTarget && (
-              <p className="mt-2 text-[0.7rem] text-accent">
-                Son gönderilen: @{notifyTarget.username}
-              </p>
-            )}
-          </div>
+          <NotifyPanel />
         )}
 
         {tab === "tags" && (
