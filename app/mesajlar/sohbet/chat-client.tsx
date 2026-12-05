@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { BotMessageCard } from "@/components/bot/bot-message-card";
 import { FbtbMenu } from "@/components/bot/fbtb-menu";
+import { FollowCampaignCard } from "@/components/bot/follow-campaign-card";
 import { ImageViewer } from "@/components/image-viewer";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -829,6 +830,14 @@ export function ChatClient() {
               !mine && other?.staff_tag
                 ? HOLO_BUBBLE[String(other.staff_tag).toLowerCase()] ?? ""
                 : "";
+            if (message.kind === "follow_campaign") {
+              return (
+                <div key={message.id} id={`msg-${message.id}`} className="w-full">
+                  <FollowCampaignCard meta={(message as unknown as { meta?: unknown }).meta} />
+                </div>
+              );
+            }
+
             if (message.kind === "fbtb_menu") {
               return (
                 <div key={message.id} id={`msg-${message.id}`} className="w-full">
