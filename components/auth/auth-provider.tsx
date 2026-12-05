@@ -339,7 +339,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void supabase.rpc("bot_run_scheduled").then(() => undefined);
     void supabase.rpc("bot_question_sync").then(() => undefined);
     void supabase.rpc("fbtb_tick").then(() => undefined);
-    void supabase.rpc("fbtb_ping").then(() => undefined);
   }, [supabase, user]);
 
   const signOut = useCallback(async () => {

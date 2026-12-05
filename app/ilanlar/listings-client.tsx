@@ -24,7 +24,9 @@ import {
   fetchListings,
   purgeExpiredListings,
   touchLastSeen,
+  LISTING_SORTS,
   type Listing,
+  type ListingSort,
 } from "@/lib/listings";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -36,6 +38,38 @@ type Filters = {
   deals: boolean;
   verified: boolean;
 };
+
+const RECENT_KEY = "cpmsatis:son-aramalar";
+const SORT_VALUES = LISTING_SORTS.map((item) => item.value);
+
+function readSort(params: URLSearchParams): ListingSort {
+  const raw = params.get("sirala") ?? "";
+  return (SORT_VALUES as string[]).includes(raw) ? (raw as ListingSort) : "featured";
+}
+
+function readRecent(): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === "string").slice(0, 5);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecent(value: string, current: string[]): string[] {
+  const trimmed = value.trim();
+  if (trimmed.length < 2) return current;
+  const next = [trimmed, ...current.filter((item) => item.toLowerCase() !== trimmed.toLowerCase())].slice(0, 5);
+  try {
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // localStorage kapalıysa sessiz geç
+  }
+  return next;
+}
 
 function readFilters(params: URLSearchParams): Filters {
   const categories = (params.get("kategori") ?? "")
@@ -66,6 +100,7 @@ export function ListingsClient() {
 
   const query = (searchParams.get("q") ?? "").trim();
   const filtersKey = searchParams.toString();
+  const sort = useMemo(() => readSort(new URLSearchParams(filtersKey)), [filtersKey]);
   const filters = useMemo(() => readFilters(new URLSearchParams(filtersKey)), [filtersKey]);
   const activeFilterCount =
     filters.categories.length +
@@ -76,8 +111,13 @@ export function ListingsClient() {
     (filters.verified ? 1 : 0);
 
   const [search, setSearch] = useState(query);
+  const [recent, setRecent] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Filters>(filters);
+
+  useEffect(() => {
+    setRecent(readRecent());
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -90,6 +130,7 @@ export function ListingsClient() {
     setLoadState("loading");
 
     const parsed = readFilters(new URLSearchParams(filtersKey));
+    const parsedSort = readSort(new URLSearchParams(filtersKey));
 
     const load = async () => {
       // 15 günü dolan ilanları gizle
@@ -106,6 +147,7 @@ export function ListingsClient() {
         onlineOnly: parsed.online,
         deals10: parsed.deals,
         verifiedOnly: parsed.verified,
+        sort: parsedSort,
       });
 
       const picks = await loadShowcaseIds(supabase);
@@ -135,9 +177,10 @@ export function ListingsClient() {
     setOpen(true);
   }
 
-  function buildQuery(nextFilters: Filters, nextQuery: string) {
+  function buildQuery(nextFilters: Filters, nextQuery: string, nextSort: ListingSort = sort) {
     const params = new URLSearchParams();
     if (nextQuery.trim()) params.set("q", nextQuery.trim());
+    if (nextSort !== "featured") params.set("sirala", nextSort);
     if (nextFilters.categories.length > 0) params.set("kategori", nextFilters.categories.join(","));
     if (nextFilters.min) params.set("min", nextFilters.min);
     if (nextFilters.max) params.set("max", nextFilters.max);
@@ -196,6 +239,7 @@ export function ListingsClient() {
           action={`${BASE}/ilanlar`}
           onSubmit={(event) => {
             event.preventDefault();
+            if (search.trim()) setRecent((current) => saveRecent(search, current));
             router.push(buildQuery(filters, search));
           }}
           className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-surface/90 px-3 py-1"
@@ -245,6 +289,68 @@ export function ListingsClient() {
           )}
         </button>
       </div>
+
+      {/* Sıralama */}
+      <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <span className="shrink-0 text-[0.68rem] font-semibold uppercase tracking-wider text-muted-2">
+          Sırala
+        </span>
+        {LISTING_SORTS.map((item) => {
+          const active = sort === item.value;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => {
+                if (active) return;
+                router.push(buildQuery(filters, query, item.value));
+              }}
+              aria-pressed={active}
+              className={`chip shrink-0 whitespace-nowrap ${active ? "chip-active" : ""}`}
+            >
+              {item.value === "price-asc" ? "↑ " : null}
+              {item.value === "price-desc" ? "↓ " : null}
+              {item.tr}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Son aramalar */}
+      {!query && recent.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-[0.68rem] font-semibold uppercase tracking-wider text-muted-2">
+            Son aramalar
+          </span>
+          {recent.map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => {
+                setSearch(item);
+                router.push(buildQuery(filters, item));
+              }}
+              className="chip px-2.5 py-1 text-[0.72rem]"
+            >
+              {item}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              setRecent([]);
+              try {
+                window.localStorage.removeItem(RECENT_KEY);
+              } catch {
+                // yok say
+              }
+            }}
+            className="text-[0.72rem] font-medium text-muted-2 underline-offset-2 hover:text-text hover:underline"
+          >
+            Geçmişi temizle
+          </button>
+        </div>
+      )}
 
       {/* Aktif filtreler */}
       {activeFilterCount > 0 && (
