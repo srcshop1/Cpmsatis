@@ -27,10 +27,7 @@ import { AdminReviewList } from "@/components/admin/review-admin";
 import { ProfileEditor } from "@/components/admin/profile-editor";
 import { BotPanel } from "@/components/panel/bot-panel";
 import { FbtbPanel } from "@/components/panel/fbtb-panel";
-<<<<<<< HEAD
 import { TalkbotPanel } from "@/components/panel/talkbot-panel";
-=======
->>>>>>> origin/main
 import { frames as frameList } from "@/lib/frames";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { myStaffRole } from "@/lib/social";
@@ -56,10 +53,7 @@ type Tab =
   | "stats"
   | "showcase"
   | "fbtb"
-<<<<<<< HEAD
   | "talkbot"
-=======
->>>>>>> origin/main
   | "bot";
 
 const STATUS_LABELS: Record<string, string> = {
@@ -147,15 +141,12 @@ const TAB_GROUPS: TabGroup[] = [
     tabs: [{ key: "fbtb", label: "FBTB Botu" }],
   },
   {
-<<<<<<< HEAD
     key: "talkbot",
     label: "TalkBot",
     ownerOnly: true,
     tabs: [{ key: "talkbot", label: "TalkBot" }],
   },
   {
-=======
->>>>>>> origin/main
     key: "owner",
     label: "Kurucu",
     ownerOnly: true,
@@ -2596,10 +2587,7 @@ export default function AdminPage() {
         {tab === "bot" && role === "owner" && <BotPanel />}
 
         {tab === "fbtb" && role === "owner" && <FbtbPanel />}
-<<<<<<< HEAD
         {tab === "talkbot" && role === "owner" && <TalkbotPanel />}
-=======
->>>>>>> origin/main
 
         {tab === "notify" && (
           <div className="card p-4">
