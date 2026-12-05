@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -60,6 +60,33 @@ export function TakipKazanPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastCampaign, setLastCampaign] = useState<string | null>(null);
+  const [campaigns, setCampaigns] = useState<
+    { id: string; title: string; reward_label: string; targets: number; winners: number; winners_limit: number | null; leave_allowed: boolean; created_at: string }[]
+  >([]);
+
+  const loadCampaigns = useCallback(async () => {
+    if (!supabase) return;
+    const { data } = await supabase.rpc("campaign_list");
+    const row = (data ?? {}) as Record<string, unknown>;
+    if (Array.isArray(row.campaigns)) {
+      setCampaigns(
+        row.campaigns as {
+          id: string;
+          title: string;
+          reward_label: string;
+          targets: number;
+          winners: number;
+          winners_limit: number | null;
+          leave_allowed: boolean;
+          created_at: string;
+        }[],
+      );
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    void loadCampaigns();
+  }, [loadCampaigns]);
 
   const names = splitNames(targets);
 
@@ -105,9 +132,31 @@ export function TakipKazanPanel() {
     if (row.ok === false) return setError(String(row.error ?? "Gönderilemedi."));
 
     setLastCampaign(String(row.id ?? ""));
+    void loadCampaigns();
     setNotice(
       `Gönderildi: ${String(row.sent ?? 0)} kişiye Lumi Bot mesajı gitti · takip edilecek hesap: ${String(row.targets ?? names.length)}`,
     );
+  }
+
+  async function deleteCampaign(id: string) {
+    if (!supabase) return;
+    if (!window.confirm("Bu Takip Et · Kazan kampanyası silinsin mi?")) return;
+    setBusy(true);
+    const { error: rpcError } = await supabase.rpc("campaign_delete", { p_campaign: id });
+    setBusy(false);
+    if (rpcError) return setError(rpcError.message);
+    setNotice("Kampanya silindi.");
+    await loadCampaigns();
+  }
+
+  async function clearRequirementFor(id: string) {
+    if (!supabase) return;
+    setBusy(true);
+    const { error: rpcError } = await supabase.rpc("campaign_clear_targets", { p_campaign: id });
+    setBusy(false);
+    if (rpcError) return setError(rpcError.message);
+    setNotice("Takip zorunluluğu kaldırıldı.");
+    await loadCampaigns();
   }
 
   async function clearRequirement() {
@@ -117,6 +166,7 @@ export function TakipKazanPanel() {
     setBusy(false);
     if (rpcError) return setError(rpcError.message);
     setNotice("Takip zorunluluğu kaldırıldı: bu kampanyada artık takip şartı yok.");
+    await loadCampaigns();
   }
 
   return (
@@ -320,6 +370,58 @@ export function TakipKazanPanel() {
 
         {notice ? <p className="mt-2 text-[0.72rem] font-bold text-emerald-300">{notice}</p> : null}
         {error ? <p className="mt-2 text-[0.72rem] font-bold text-red-300">{error}</p> : null}
+      </div>
+
+      <div className="card p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold">Gönderilen Takip Et · Kazan</h2>
+          <button
+            type="button"
+            onClick={() => void loadCampaigns()}
+            className="rounded-full border border-white/15 px-3 py-1 text-[0.7rem] font-bold text-white/70 hover:bg-white/10"
+          >
+            Yenile
+          </button>
+        </div>
+
+        {campaigns.length ? (
+          <ul className="mt-2 divide-y divide-white/5">
+            {campaigns.map((item) => (
+              <li key={item.id} className="py-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-[0.8rem] font-bold text-white">{item.title}</p>
+                    <p className="text-[0.66rem] text-muted-2">
+                      {item.reward_label} · takip {item.targets} · kazanan {item.winners}
+                      {item.winners_limit ? `/${item.winners_limit}` : " (limit yok)"} ·{" "}
+                      {item.leave_allowed ? "takipten çıkılabilir" : "takip zorunlu"}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void clearRequirementFor(item.id)}
+                      disabled={busy}
+                      className="rounded-lg border border-white/15 px-2 py-1 text-[0.62rem] font-bold text-white/70 hover:bg-white/10 disabled:opacity-40"
+                    >
+                      Zorunluluğu kaldır
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteCampaign(item.id)}
+                      disabled={busy}
+                      className="rounded-lg border border-red-400/40 px-2 py-1 text-[0.62rem] font-black text-red-300 hover:bg-red-500/10 disabled:opacity-40"
+                    >
+                      Sil
+                    </button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-center text-[0.72rem] text-muted-2">Henüz kampanya gönderilmedi.</p>
+        )}
       </div>
     </div>
   );

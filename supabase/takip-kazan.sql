@@ -290,3 +290,36 @@ end; $$;
 grant execute on function public.campaign_unfollow(uuid) to authenticated;
 
 notify pgrst, 'reload schema';
+
+-- ---------- Gönderilen kampanyaları listele / sil ----------
+create or replace function public.campaign_list()
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
+
+  return jsonb_build_object('ok', true, 'campaigns', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', c.id,
+      'title', c.title,
+      'reward_label', c.reward_label,
+      'targets', cardinality(c.targets),
+      'winners', c.winners,
+      'winners_limit', c.winners_limit,
+      'leave_allowed', c.leave_allowed,
+      'created_at', c.created_at
+    ) order by c.created_at desc)
+    from public.follow_campaigns c
+  ), '[]'::jsonb));
+end; $$;
+grant execute on function public.campaign_list() to authenticated;
+
+create or replace function public.campaign_delete(p_campaign uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'Bu işlem yalnızca kurucuya açık'; end if;
+  delete from public.follow_campaigns where id = p_campaign;
+  return jsonb_build_object('ok', true);
+end; $$;
+grant execute on function public.campaign_delete(uuid) to authenticated;
+
+notify pgrst, 'reload schema';

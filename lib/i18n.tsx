@@ -15,12 +15,20 @@ const tr: Dict = {
   "nav.profile": "Profil",
   "nav.notifications": "Bildirimler",
   "profile.language": "Dil",
-  "profile.languageDesc": "Site dilini seç. Değişiklik anında uygulanır.",
+  "profile.languageDesc": "Site dilini seç",
+  "profile.subtitle": "Hesap bilgilerin ve görünümün",
   "profile.copyId": "Kullanıcı ID'sini kopyala",
   "profile.idCopied": "Kullanıcı ID'si kopyalandı.",
   "common.save": "Kaydet",
   "common.cancel": "Vazgeç",
   "common.loading": "Yükleniyor…",
+  "common.close": "Kapat",
+  "notif.markAll": "Tümünü okundu yap",
+  "notif.selectDelete": "Bildirim seç ve sil",
+  "notif.cancelSelection": "Seçimi bırak",
+  "notif.deleteSelected": "Seçilenleri sil",
+  "notif.empty": "Bildirim yok",
+  "notif.confirmDelete": "Seçilen bildirimler silinsin mi?",
 };
 
 const en: Dict = {
@@ -30,12 +38,20 @@ const en: Dict = {
   "nav.profile": "Profile",
   "nav.notifications": "Notifications",
   "profile.language": "Language",
-  "profile.languageDesc": "Choose the site language. Applied instantly.",
+  "profile.languageDesc": "Choose the site language",
+  "profile.subtitle": "Your account details and appearance",
   "profile.copyId": "Copy user ID",
   "profile.idCopied": "User ID copied.",
   "common.save": "Save",
   "common.cancel": "Cancel",
   "common.loading": "Loading…",
+  "common.close": "Close",
+  "notif.markAll": "Mark all as read",
+  "notif.selectDelete": "Select and delete notifications",
+  "notif.cancelSelection": "Cancel selection",
+  "notif.deleteSelected": "Delete selected",
+  "notif.empty": "No notifications",
+  "notif.confirmDelete": "Delete the selected notifications?",
 };
 
 const DICTS: Record<Lang, Dict> = { tr, en };

@@ -7,6 +7,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { BellIcon, CheckIcon, TrashIcon, XIcon } from "@/components/icons";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useLang } from "@/lib/i18n";
 import { resolveSales } from "@/lib/sales";
 import {
   loadNotifications,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/social";
 
 export default function NotificationsPage() {
+  const { t } = useLang();
   const { user } = useAuth();
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
   const [items, setItems] = useState<Notification[]>([]);
@@ -115,7 +117,7 @@ export default function NotificationsPage() {
     <AppShell>
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">Bildirimler</h1>
+          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{t("nav.notifications")}</h1>
           <p className="mt-1 text-xs text-muted-2 sm:text-sm">
             {selectMode
               ? selected.length > 0
@@ -133,18 +135,18 @@ export default function NotificationsPage() {
               <button
                 type="button"
                 onClick={markAll}
-                aria-label="Tümünü okundu yap"
+                aria-label={t("notif.markAll")}
                 className="btn btn-ghost h-9 px-2.5 text-xs"
               >
                 <CheckIcon width={14} height={14} />
-                <span className="hidden sm:inline">Tümünü okundu yap</span>
+                <span className="hidden sm:inline">{t("notif.markAll")}</span>
               </button>
             )}
             {items.length > 0 && (
               <button
                 type="button"
                 onClick={startSelect}
-                aria-label="Bildirim seç ve sil"
+                aria-label={t("notif.selectDelete")}
                 className="grid h-9 w-9 place-items-center rounded-xl border border-line bg-white/4 text-muted transition hover:border-danger/50 hover:text-danger"
               >
                 <TrashIcon width={16} height={16} />
@@ -163,7 +165,7 @@ export default function NotificationsPage() {
             <button
               type="button"
               onClick={stopSelect}
-              aria-label="Seçimi bırak"
+              aria-label={t("notif.cancelSelection")}
               className="grid h-9 w-9 place-items-center rounded-xl border border-line bg-white/4 text-muted transition hover:text-text"
             >
               <XIcon width={15} height={15} />
@@ -172,7 +174,7 @@ export default function NotificationsPage() {
               type="button"
               onClick={() => setConfirmDelete(true)}
               disabled={selected.length === 0}
-              aria-label="Seçilenleri sil"
+              aria-label={t("notif.deleteSelected")}
               className="grid h-9 w-9 place-items-center rounded-xl bg-danger text-white transition hover:brightness-110 disabled:opacity-40"
             >
               <TrashIcon width={16} height={16} />
@@ -187,7 +189,7 @@ export default function NotificationsPage() {
         </div>
       )}
 
-      {loading && <p className="mt-6 text-sm text-muted-2">Yükleniyor…</p>}
+      {loading && <p className="mt-6 text-sm text-muted-2">{t("common.loading")}</p>}
 
       {!loading && items.length === 0 && (
         <div className="mt-5 card flex flex-col items-center gap-3 px-6 py-14 text-center">
@@ -195,7 +197,7 @@ export default function NotificationsPage() {
             <BellIcon width={28} height={28} />
           </span>
           <div>
-            <h2 className="text-base font-bold">Bildirim yok</h2>
+            <h2 className="text-base font-bold">{t("notif.empty")}</h2>
             <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-muted-2">
               Satış onayı, değerlendirme isteği ve başvuru sonuçları burada görünecek.
             </p>
@@ -294,7 +296,7 @@ export default function NotificationsPage() {
               type="button"
               onClick={() => setOpenItem(null)}
               className="flex items-center gap-1 rounded-lg border border-line bg-white/8 px-2.5 py-1.5 text-[0.7rem] font-semibold text-text"
-              aria-label="Kapat"
+              aria-label={t("common.close")}
             >
               <XIcon width={14} height={14} /> Kapat
             </button>
@@ -324,7 +326,7 @@ export default function NotificationsPage() {
 
       <ConfirmDialog
         open={confirmDelete}
-        title="Seçilen bildirimler silinsin mi?"
+        title={t("notif.confirmDelete")}
         description={`${selected.length} bildirim kalıcı olarak silinecek. Bu işlem geri alınamaz.`}
         confirmLabel="Sil"
         danger

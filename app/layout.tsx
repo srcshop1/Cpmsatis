@@ -3,7 +3,6 @@ import { AppErrorGuard } from "@/components/app-error-guard";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { BanGate } from "@/components/ban-gate";
 import { PwaSetup } from "@/components/pwa";
-import { TopBanner } from "@/components/notify/top-banner";
 import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
 
@@ -75,7 +74,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AppErrorGuard />
         <AuthProvider>
           <BanGate>{children}</BanGate>
-          <TopBanner />
         </AuthProvider>
         </LanguageProvider>
       </body>
