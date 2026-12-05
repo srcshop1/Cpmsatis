@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -17,6 +17,56 @@ export function NotifyPanel() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [topic, setTopic] = useState("cpmsatis-bildirim-0000");
+  const [pushInfo, setPushInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("cpmsatis.ntfy_topic");
+      if (saved) {
+        setTopic(saved);
+        return;
+      }
+      const random = Math.random().toString(36).slice(2, 8);
+      const fresh = `cpmsatis-${random}`;
+      window.localStorage.setItem("cpmsatis.ntfy_topic", fresh);
+      setTopic(fresh);
+    } catch {
+      /* yok say */
+    }
+  }, []);
+
+  function saveTopic(value: string) {
+    setTopic(value);
+    try {
+      window.localStorage.setItem("cpmsatis.ntfy_topic", value);
+    } catch {
+      /* yok say */
+    }
+  }
+
+  /** Site kapalıyken de telefonun üstüne düşen bildirim (ntfy üzerinden). */
+  async function pushToPhone(titleText: string, bodyText: string, imageUrl: string) {
+    const clean = topic.trim().replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!clean) return "Konu adı boş.";
+    try {
+      const headers: Record<string, string> = {
+        Title: titleText,
+        Priority: "high",
+        Tags: "bell",
+      };
+      if (bodyText) headers.Message = bodyText;
+      if (imageUrl && /^https?:/i.test(imageUrl)) headers.Attach = imageUrl;
+
+      const response = await fetch(`https://ntfy.sh/${clean}`, {
+        method: "POST",
+        headers,
+      });
+      return response.ok ? null : `Telefon bildirimi gönderilemedi (${response.status}).`;
+    } catch {
+      return "Telefon bildirimi gönderilemedi (ağ). Site içi bildirim yine gitti.";
+    }
+  }
 
   function pickFile(file: File | null) {
     if (!file) return;
@@ -71,6 +121,11 @@ export function NotifyPanel() {
     }
 
     const row = (data ?? {}) as Record<string, unknown>;
+
+    // Telefona (site kapalıyken de) bildirim gönder
+    const pushError = await pushToPhone(title.trim(), body.trim(), image.trim());
+    setPushInfo(pushError ?? `Telefon bildirimi gönderildi → konu: ${topic}`);
+
     if (mode === "app") {
       setNotice(
         row.everyone === true
@@ -200,6 +255,34 @@ export function NotifyPanel() {
           </div>
         </div>
 
+        <div className="mt-3 rounded-xl border border-sky-400/30 bg-sky-500/10 p-3">
+          <p className="text-[0.7rem] font-black text-sky-200">
+            Telefona bildirim (site kapalıyken de düşer)
+          </p>
+          <p className="mt-1 text-[0.65rem] leading-relaxed text-sky-100/70">
+            Telefona <b>ntfy</b> uygulamasını kur, aşağıdaki konuya abone ol. Bildirim gönderdiğinde
+            uygulama kapalı olsa bile telefonun üstünde çıkar.
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <input
+              className="field"
+              value={topic}
+              onChange={(event) => saveTopic(event.target.value)}
+              placeholder="cpmsatis-bildirim"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(topic);
+                setPushInfo("Konu adı kopyalandı.");
+              }}
+              className="shrink-0 rounded-xl border border-white/15 px-3 py-2 text-xs font-bold text-white/70 hover:bg-white/10"
+            >
+              Kopyala
+            </button>
+          </div>
+        </div>
+
         <button
           type="button"
           onClick={() => void send()}
@@ -209,6 +292,7 @@ export function NotifyPanel() {
           {busy ? <Spinner /> : mode === "top" ? "🔔 Üst Bildirimi Gönder" : "📣 Uygulama Bildirimi Gönder"}
         </button>
 
+        {pushInfo ? <p className="mt-2 text-[0.72rem] font-bold text-sky-300">{pushInfo}</p> : null}
         {notice ? <p className="mt-2 text-[0.72rem] font-bold text-emerald-300">{notice}</p> : null}
         {error ? <p className="mt-2 text-[0.72rem] font-bold text-red-300">{error}</p> : null}
       </div>
