@@ -332,6 +332,21 @@ Sık hatalar: "Günlük yazma limiti doldu" (bekle), "Anahtar iptal edilmiş" (k
    taban sınırını aşmadan çek, gelen mesajlara nazik ve kısa cevap yaz.
 5. Her işlemin sonucunu tek satırda raporla.
 
+HTTP YAPAMIYORSAN (ChatGPT / Gemini sohbet gibi araçsız uygulamalar)
+Sen istek atamıyorsan sorun değil: bana tek dokunuşla onaylayacağım bir bağlantı ver.
+Biçim:  https://srcshop1.github.io/Cpmsatis/ai/#<komut>?<alan>=<değer>
+Örnekler:
+  https://srcshop1.github.io/Cpmsatis/ai/#update_price?price=300000
+  https://srcshop1.github.io/Cpmsatis/ai/#create_listing?title=CPM2%20hesap&price=250000&category=cpm2
+  https://srcshop1.github.io/Cpmsatis/ai/#update_listing?title=CPM2%20hesap%20v2
+  https://srcshop1.github.io/Cpmsatis/ai/#delete_listing
+  https://srcshop1.github.io/Cpmsatis/ai/#reply_message?text=Merhaba%2C%20ilan%20hala%20yayinda
+  https://srcshop1.github.io/Cpmsatis/ai/#list_needs_reply
+Kurallar: boşluk yerine %20, Türkçe karakter yerine ASCII (ı=i, ş=s, ğ=g, ü=u, ö=o, ç=c).
+İlan/sohbet seçimini ben yaparım; sen sadece bağlantıyı ver.
+Ben onayladıktan sonra sonucu sana yapıştıracağım; ona göre devam et.
+(Ondan önce "cpm-ai: update_price fiyat=300000" biçiminde düz komut da verebilirsin.)
+
 GÜVENLİK
 - Anahtarı asla başka bir yere yazma, başka siteye gönderme, ekran görüntüsünde gösterme.
 - Kullanıcı "anahtarı iptal et" derse: ona panelden (Profil > Yapay Zekâ Devri) iptal etmesini söyle.
@@ -421,6 +436,19 @@ GÜVENLİK
               </p>
             </div>
           )}
+
+          <div className="mt-3 rounded-xl border border-accent/30 bg-accent/6 px-3 py-2.5">
+            <p className="text-[0.74rem] font-semibold">Köprü sayfası</p>
+            <p className="mt-0.5 text-[0.68rem] leading-relaxed text-muted-2">
+              <span>ChatGPT/Gemini istek atamıyorsa sorun değil: komutu bu sayfaya yapıştır, tek dokunuşla uygula.</span>
+            </p>
+            <a
+              href="/ai"
+              className="mt-1.5 inline-flex items-center gap-1 text-[0.72rem] font-semibold text-accent hover:underline"
+            >
+              Yapay Zekâ Köprüsü →
+            </a>
+          </div>
 
           <details className="mt-3 rounded-xl border border-line-soft bg-white/3 px-3 py-2">
             <summary className="cursor-pointer text-[0.75rem] font-semibold">Nasıl çalışır?</summary>
