@@ -42,6 +42,7 @@ const ACTION_TR: Record<string, string> = {
   update_listing: "İlan düzenlendi",
   delete_listing: "İlan silindi",
   auto_reply: "Otomatik cevap",
+  set_listing_images: "Fotoğraflar güncellendi",
 };
 
 type Agent = {
@@ -120,6 +121,9 @@ export function AiAgentPanel() {
   const [copied, setCopied] = useState(false);
 
   const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoListing, setAutoListing] = useState("");
+  const [autoTrigger, setAutoTrigger] = useState(true);
+  const [myListings, setMyListings] = useState<{ id: string; title: string }[]>([]);
   const [autoTemplate, setAutoTemplate] = useState("");
   const [autoCooldown, setAutoCooldown] = useState(60);
   const [autoBusy, setAutoBusy] = useState(false);
@@ -141,19 +145,33 @@ export function AiAgentPanel() {
     if (!auditRes.error) {
       setAudit(((auditRes.data as { rows?: AuditRow[] })?.rows ?? []) as AuditRow[]);
     }
+    if (supabase && user) {
+      const { data: listingRows } = await supabase
+        .from("listings")
+        .select("id,title")
+        .eq("seller_id", user.id)
+        .neq("status", "removed")
+        .order("created_at", { ascending: false })
+        .limit(30);
+      setMyListings((listingRows ?? []) as { id: string; title: string }[]);
+    }
     const autoRes = await supabase.rpc("ai_autoreply_get");
     if (!autoRes.error) {
       const data = autoRes.data as {
         enabled?: boolean;
         template?: string;
         cooldown_minutes?: number;
+        listing_id?: string | null;
+        trigger_on_message?: boolean;
       } | null;
       setAutoEnabled(Boolean(data?.enabled));
       setAutoTemplate(data?.template ?? "");
       setAutoCooldown(Number(data?.cooldown_minutes ?? 60));
+      setAutoListing(data?.listing_id ?? "");
+      setAutoTrigger(data?.trigger_on_message !== false);
     }
     setLoading(false);
-  }, [supabase]);
+  }, [supabase, user]);
 
   useEffect(() => {
     if (!user) {
@@ -224,11 +242,22 @@ export function AiAgentPanel() {
     if (!supabase) return;
     setAutoBusy(true);
     setError(null);
-    const { error: rpcError } = await supabase.rpc("ai_autoreply_set", {
+    let { error: rpcError } = await supabase.rpc("ai_autoreply_set", {
       p_enabled: nextEnabled,
       p_template: autoTemplate,
       p_cooldown: autoCooldown,
+      p_listing: autoListing || null,
+      p_trigger: autoTrigger,
     });
+    if (rpcError && /p_listing|p_trigger|function/i.test(rpcError.message)) {
+      // v3 SQL çalıştırılmamış eski kurulum: temel alanlarla kaydet
+      const fallback = await supabase.rpc("ai_autoreply_set", {
+        p_enabled: nextEnabled,
+        p_template: autoTemplate,
+        p_cooldown: autoCooldown,
+      });
+      rpcError = fallback.error;
+    }
     setAutoBusy(false);
     if (rpcError) {
       setError(friendly(rpcError.message));
@@ -311,7 +340,17 @@ KOMUTLAR
    -> ilanı düzenler (yalnızca kendi ilanın, silinmiş ilan düzenlenemez)
 10) delete_listing {listing_id}           -> ilanı siler (geri alınabilir, kalıcı değil)
 11) list_needs_reply                      -> cevap bekleyen sohbetler (son mesaj karşı taraftan)
-12) auto_reply_run                        -> hazır metinle otomatik cevap gönderir
+12) auto_reply_run                        -> hazır metinle otomatik cevap gönderir (toplu)
+13) set_listing_images {listing_id, images:["https://...", ...]}
+   -> ilanın fotoğraflarını ayarlar (en fazla 6, https URL). create_listing sonrası çağır.
+
+FOTOĞRAF
+Sen dosya yükleyemezsin; elindeki fotoğraf URL'lerini set_listing_images ile ver.
+Kullanıcı dilerse sitedeki köprü sayfasından kendi telefonundan fotoğraf yükleyebilir.
+
+OTOMATİK CEVAP (panelden açılır)
+Birisi ilanına mesaj yazdığı an tetikleyici cevabı gönderir; "tüm ilanlar" ya da tek ilan seçilebilir.
+Sen yalnızca metni özelleştirmek istersen list_needs_reply -> reply_message kullan.
 
 ÖRNEK
 curl -X POST "${base}/rest/v1/rpc/ai_action" \\
@@ -343,6 +382,8 @@ Biçim:  https://srcshop1.github.io/Cpmsatis/ai/#<komut>?<alan>=<değer>
   https://srcshop1.github.io/Cpmsatis/ai/#delete_listing
   https://srcshop1.github.io/Cpmsatis/ai/#reply_message?text=Merhaba%2C%20ilan%20hala%20yayinda
   https://srcshop1.github.io/Cpmsatis/ai/#list_needs_reply
+  https://srcshop1.github.io/Cpmsatis/ai/#create_listing?title=CPM2%20hesap&price=250000&category=cpm2&auto=1
+(auto=1 eklersen kullanıcı onay ekranını görmez, komut açılır açılmaz çalışır.)
 Kurallar: boşluk yerine %20, Türkçe karakter yerine ASCII (ı=i, ş=s, ğ=g, ü=u, ö=o, ç=c).
 İlan/sohbet seçimini ben yaparım; sen sadece bağlantıyı ver.
 Ben onayladıktan sonra sonucu sana yapıştıracağım; ona göre devam et.
@@ -704,6 +745,54 @@ GÜVENLİK
               className="field mt-2 resize-y text-[0.78rem]"
               placeholder="Merhaba {isim}, mesajın için teşekkürler…"
             />
+            <div className="mt-2 grid grid-cols-1 gap-2">
+              <div>
+                <label className="block text-[0.66rem] font-semibold uppercase tracking-wider text-muted-2">
+                  <span>Hangi ilanlar?</span>
+                </label>
+                <select
+                  value={autoListing}
+                  onChange={(event) => setAutoListing(event.target.value)}
+                  className="field mt-1 text-[0.78rem]"
+                >
+                  <option value="">Tüm ilanlar</option>
+                  {myListings.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAutoTrigger(!autoTrigger)}
+                aria-pressed={autoTrigger}
+                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                  autoTrigger ? "border-accent/50 bg-accent/10" : "border-line-soft bg-white/3"
+                }`}
+              >
+                <span className="min-w-0">
+                  <span className="block text-[0.75rem] font-semibold">
+                    <span>Yeni mesaj gelince anında cevap</span>
+                  </span>
+                  <span className="block text-[0.66rem] text-muted-2">
+                    <span>Biri ilanına mesaj yazdığı an gönderilir (bekleme süresine uyar).</span>
+                  </span>
+                </span>
+                <span
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+                    autoTrigger ? "bg-accent" : "bg-white/10"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition ${
+                      autoTrigger ? "left-[1.4rem]" : "left-0.5"
+                    }`}
+                  />
+                </span>
+              </button>
+            </div>
+
             <div className="mt-2 flex items-end gap-2">
               <div className="w-32">
                 <label className="block text-[0.66rem] font-semibold uppercase tracking-wider text-muted-2">
@@ -728,7 +817,7 @@ GÜVENLİK
               </button>
             </div>
             <p className="mt-1.5 text-[0.64rem] leading-relaxed text-muted-2">
-              <span>En fazla 10 sohbete aynı anda cevap yazar; aynı sohbete bekleme süresi dolmadan tekrar yazmaz.</span>
+              <span>Aynı sohbete bekleme süresi dolmadan tekrar yazmaz; bot hesaplarına ve ilansız sohbetlere yazmaz.</span>
             </p>
           </div>
 
