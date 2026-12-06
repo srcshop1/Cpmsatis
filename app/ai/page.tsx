@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckIcon, CopyIcon, SparkIcon, XIcon } from "@/components/icons";
 import { Spinner } from "@/components/ui/spinner";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -28,7 +28,9 @@ type ChatOption = {
   unread: number;
 };
 
-const NEEDS_LISTING = ["update_price", "update_listing", "delete_listing", "renew_listing"];
+const NEEDS_LISTING = ["update_price", "update_listing", "delete_listing", "renew_listing", "set_listing_images"];
+const LISTING_IMAGES_BUCKET = "listing-images";
+const AUTO_KEY = "cpmsatis.ai.auto";
 
 function friendlyError(message: string) {
   if (/Anahtar geçersiz/i.test(message)) return "Anahtar geçersiz. Profil sayfasından yeni anahtar al.";
@@ -56,6 +58,11 @@ export default function AiBridgePage() {
   const [chats, setChats] = useState<ChatOption[]>([]);
 
   const [running, setRunning] = useState(false);
+  const [autoRun, setAutoRun] = useState(false);
+  const [images, setImages] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [imageNote, setImageNote] = useState<string | null>(null);
+  const autoRanRef = useRef<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -116,6 +123,12 @@ export default function AiBridgePage() {
       setToken(saved);
       if (hash) setCommandText(hash);
     }
+
+    try {
+      if (window.localStorage.getItem(AUTO_KEY) === "1") setAutoRun(true);
+    } catch {
+      // yok say
+    }
     setReady(true);
   }, []);
 
@@ -140,6 +153,14 @@ export default function AiBridgePage() {
       setListingId("");
       setConversationId("");
       return;
+    }
+    if (/(?:^|[?&])auto=1(?:&|$)/.test(commandText)) {
+      setAutoRun(true);
+      try {
+        window.localStorage.setItem(AUTO_KEY, "1");
+      } catch {
+        // yok say
+      }
     }
     const next = parseCommand(commandText);
     setParsed(next);
@@ -209,12 +230,34 @@ export default function AiBridgePage() {
     setError(null);
     setResult(null);
     const response = await runAction(token, { action: parsed.action, payload });
-    setRunning(false);
     if (!response.ok) {
+      setRunning(false);
       setError(response.message);
       return;
     }
-    setResult(resultToText(parsed.action, response.data));
+
+    let text = resultToText(parsed.action, response.data);
+
+    // Fotoğraf varsa ve ilan oluşturuldu/düzenlendi ise fotoğrafları ayrı komutla ekle
+    if (images.length > 0 && ["create_listing", "update_listing"].includes(parsed.action)) {
+      const created = response.data as { listing_id?: string } | null;
+      const targetId = created?.listing_id ?? (payload.listing_id as string | undefined);
+      if (targetId) {
+        const imageRes = await runAction(token, {
+          action: "set_listing_images",
+          payload: { listing_id: targetId, images },
+        });
+        if (imageRes.ok) {
+          text += `\nFotoğraf: ${images.length} adet eklendi.`;
+          setImages([]);
+        } else {
+          text += `\nFotoğraf eklenemedi: ${imageRes.message}`;
+        }
+      }
+    }
+
+    setRunning(false);
+    setResult(text);
     if (parsed.action !== "whoami") void loadLists(token);
   }
 
@@ -227,6 +270,62 @@ export default function AiBridgePage() {
     } catch {
       setError("Kopyalanamadı, metni elle seç.");
     }
+  }
+
+  useEffect(() => {
+    if (!autoRun || !token || !parsed) return;
+    if (parsed.action === "set_listing_images") return;
+    if (NEEDS_LISTING.includes(parsed.action) && !parsed.payload.listing_id && !listingId) return;
+    if (parsed.action === "reply_message" && !parsed.payload.conversation_id && !conversationId) return;
+    const key = `${token.slice(-8)}:${commandText.trim()}`;
+    if (autoRanRef.current === key) return;
+    autoRanRef.current = key;
+    void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRun, token, parsed, commandText, listingId, conversationId]);
+
+  function toggleAuto() {
+    const next = !autoRun;
+    setAutoRun(next);
+    try {
+      if (next) window.localStorage.setItem(AUTO_KEY, "1");
+      else window.localStorage.removeItem(AUTO_KEY);
+    } catch {
+      // yok say
+    }
+  }
+
+  async function uploadImages(files: FileList | null) {
+    if (!files || files.length === 0 || !supabase) return;
+    setUploading(true);
+    setImageNote(null);
+    const picked = Array.from(files).slice(0, 6 - images.length);
+    const added: string[] = [];
+    for (const file of picked) {
+      if (!file.type.startsWith("image/")) continue;
+      if (file.size > 8 * 1024 * 1024) {
+        setImageNote("Bir fotoğraf 8 MB'tan büyük, atlandı.");
+        continue;
+      }
+      const { data: authData } = await supabase.auth.getUser();
+      if (!authData?.user) {
+        setImageNote("Fotoğraf yüklemek için bu tarayıcıda siteye giriş yapmalısın. Alternatif: fotoğraf bağlantısı (URL) yapıştır.");
+        break;
+      }
+      const extension = (file.name.split(".").pop() ?? "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const path = `${authData.user.id}/ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extension}`;
+      const { error: upError } = await supabase.storage
+        .from(LISTING_IMAGES_BUCKET)
+        .upload(path, file, { cacheControl: "3600", upsert: false });
+      if (upError) {
+        setImageNote(`Yüklenemedi: ${upError.message}`);
+        continue;
+      }
+      const { data: publicUrl } = supabase.storage.from(LISTING_IMAGES_BUCKET).getPublicUrl(path);
+      if (publicUrl?.publicUrl) added.push(publicUrl.publicUrl);
+    }
+    if (added.length > 0) setImages((prev) => [...prev, ...added].slice(0, 6));
+    setUploading(false);
   }
 
   const listingTitle = listings.find((row) => row.listing_id === listingId)?.title;
@@ -320,6 +419,35 @@ export default function AiBridgePage() {
               className="field mt-2 resize-y font-mono text-[0.75rem]"
             />
 
+            <button
+              type="button"
+              onClick={toggleAuto}
+              aria-pressed={autoRun}
+              className={`mt-2 flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                autoRun ? "border-accent/50 bg-accent/10" : "border-line-soft bg-white/3"
+              }`}
+            >
+              <span className="min-w-0">
+                <span className="block text-[0.75rem] font-semibold">
+                  <span>Onay sormadan uygula (otomatik)</span>
+                </span>
+                <span className="block text-[0.66rem] text-muted-2">
+                  <span>Bağlantı açılır açılmaz komut çalışır. Yalnızca kendi tarayıcında geçerli.</span>
+                </span>
+              </span>
+              <span
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+                  autoRun ? "bg-accent" : "bg-white/10"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition ${
+                    autoRun ? "left-[1.4rem]" : "left-0.5"
+                  }`}
+                />
+              </span>
+            </button>
+
             {parsed && (
               <div className="mt-3 rounded-xl border border-accent/40 bg-accent/8 p-3">
                 <p className="text-[0.7rem] font-semibold uppercase tracking-wider text-accent">Önizleme</p>
@@ -364,6 +492,61 @@ export default function AiBridgePage() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                )}
+
+                {["create_listing", "update_listing"].includes(parsed.action) && (
+                  <div className="mt-2 rounded-xl border border-line-soft bg-white/3 p-2.5">
+                    <p className="text-[0.66rem] font-semibold uppercase tracking-wider text-muted-2">
+                      <span>Fotoğraflar (en fazla 6)</span>
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      {images.map((url) => (
+                        <span key={url} className="relative">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={url} alt="" className="h-14 w-14 rounded-lg object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => setImages((prev) => prev.filter((item) => item !== url))}
+                            className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-danger text-[0.65rem] font-bold text-white"
+                            aria-label="Fotoğrafı kaldır"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                      {images.length < 6 && (
+                        <label className="grid h-14 w-14 cursor-pointer place-items-center rounded-lg border border-dashed border-line text-lg text-muted-2 hover:text-text">
+                          {uploading ? <Spinner /> : "+"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={(event) => {
+                              void uploadImages(event.target.files);
+                              event.target.value = "";
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    {imageNote && (
+                      <p className="mt-1.5 text-[0.66rem] leading-relaxed text-danger">{imageNote}</p>
+                    )}
+                    <input
+                      type="url"
+                      placeholder="veya fotoğraf bağlantısı yapıştır (https://…)"
+                      className="field mt-1.5 text-[0.72rem]"
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter") return;
+                        event.preventDefault();
+                        const value = (event.target as HTMLInputElement).value.trim();
+                        if (!/^https?:\/\//i.test(value)) return;
+                        setImages((prev) => [...prev, value].slice(0, 6));
+                        (event.target as HTMLInputElement).value = "";
+                      }}
+                    />
                   </div>
                 )}
 

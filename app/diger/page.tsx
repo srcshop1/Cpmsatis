@@ -17,6 +17,7 @@ import {
 } from "@/components/icons";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { myStaffRole } from "@/lib/social";
+import { AiAgentPanel } from "@/components/ai/ai-agent-panel";
 
 const menuItems = [
   {
@@ -181,6 +182,8 @@ export default function MorePage() {
           Profil ayarları <ArrowRightIcon width={13} height={13} />
         </Link>
       </div>
+
+      <AiAgentPanel />
 
       <p className="mt-6 text-center text-[0.68rem] text-muted-2">
         CPM Satış · Ödeme alınmaz, komisyon yok
