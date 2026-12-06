@@ -3,7 +3,7 @@
 /**
  * Yapay zekâ köprüsü yardımcıları.
  * Amaç: HTTP isteği atamayan sohbet yapay zekâları da hesabı yönetebilsin.
- * Yapay zekâ sadece bir komut metni / bağlantı üretir; kullanıcı tek dokunuşla onaylar.
+ * Yapay zekâ sadece bir komut metni / bağlantı üretir; site komutu onay sormadan çalıştırır.
  */
 
 export const AI_TOKEN_KEY = "cpmsatis.ai.token";
@@ -21,6 +21,29 @@ export const AI_ACTIONS = [
   "delete_listing",
   "reply_message",
   "auto_reply_run",
+  "help",
+  "list_listing",
+  "list_categories",
+  "list_favorites",
+  "my_stats",
+  "list_conversations",
+  "read_conversation",
+  "mark_conversation_read",
+  "send_message",
+  "auto_reply_config",
+  "read_profile",
+  "update_profile",
+  "update_listing_details",
+  "set_listing_images",
+  "add_listing_images",
+  "remove_listing_image",
+  "set_listing_status",
+  "bulk_status",
+  "bulk_price",
+  "restore_listing",
+  "duplicate_listing",
+  "approve_sale",
+  "decline_sale",
 ] as const;
 
 export type AiActionName = (typeof AI_ACTIONS)[number];
@@ -52,6 +75,27 @@ const KEY_MAP: Record<string, string> = {
   text: "text",
   mesaj: "text",
   message: "text",
+  images: "images",
+  image: "images",
+  fotolar: "images",
+  foto: "images",
+  url: "images",
+  status: "status",
+  durum: "status",
+  percent: "percent",
+  yuzde: "percent",
+  amount: "amount",
+  tutar: "amount",
+  index: "index",
+  sale: "sale_id",
+  sale_id: "sale_id",
+  enabled: "enabled",
+  template: "template",
+  cooldown: "cooldown",
+  trigger: "trigger",
+  bio: "bio",
+  avatar: "avatar_url",
+  avatar_url: "avatar_url",
 };
 
 function normalizeKey(key: string) {
@@ -65,6 +109,12 @@ function coerce(key: string, raw: string): unknown {
     const clean = value.replace(/\./g, "").replace(/,/g, ".").replace(/[^\d.]/g, "");
     const num = Number(clean);
     return Number.isFinite(num) ? num : value;
+  }
+  if (key === "images") {
+    return value
+      .split(/[,|\s]+/)
+      .map((item) => item.trim())
+      .filter((item) => /^https?:\/\//i.test(item));
   }
   if (key === "categories") {
     return value
@@ -229,6 +279,101 @@ export function resultToText(action: string, data: unknown): string {
   }
   if (action === "auto_reply_run" && value.ok) {
     return `OK: ${value.sent ?? 0} sohbete otomatik cevap gönderildi.`;
+  }
+
+  if ((action === "help" || action === "commands") && Array.isArray(value.commands)) {
+    const scopes = Array.isArray(value.scopes) ? (value.scopes as string[]).join(", ") : "";
+    return `KOMUTLAR (${(value.commands as string[]).length})\n${(value.commands as string[]).join(", ")}\n\nİZİNLER: ${scopes}`;
+  }
+
+  if (action === "list_categories" && Array.isArray(value.categories)) {
+    return (value.categories as Record<string, unknown>[])
+      .map((row) => `• ${row.key} — ${row.name}`)
+      .join("\n");
+  }
+
+  if (action === "list_favorites" && Array.isArray(value.favorites)) {
+    const rows = value.favorites as Record<string, unknown>[];
+    if (rows.length === 0) return "Favori ilan yok.";
+    return rows
+      .map((row) => `• ${row.title} — ${Number(row.price).toLocaleString("tr-TR")} CPM · ${row.status} · id: ${row.listing_id}`)
+      .join("\n");
+  }
+
+  if (action === "my_stats" && value.stats) {
+    const stats = value.stats as Record<string, number>;
+    return [
+      `Aktif ilan: ${stats.listings_active} · Satılan: ${stats.listings_sold} · Gizli: ${stats.listings_hidden}`,
+      `Okunmamış mesaj: ${stats.unread_messages} · Son 30 gün sohbet: ${stats.open_chats}`,
+      `Onaylanan satış: ${stats.sales_approved} · Bekleyen: ${stats.sales_pending}`,
+      `Onaylı ciro: ${Number(stats.revenue_approved ?? 0).toLocaleString("tr-TR")} CPM · Favori: ${stats.favorites_received}`,
+    ].join("\n");
+  }
+
+  if (action === "list_conversations" && Array.isArray(value.conversations)) {
+    const rows = value.conversations as Record<string, unknown>[];
+    if (rows.length === 0) return "Sohbet yok.";
+    return rows
+      .map((row) => `• ${row.with}: "${row.last_message ?? ""}" · id: ${row.conversation_id}`)
+      .join("\n");
+  }
+
+  if (action === "read_conversation" && Array.isArray(value.messages)) {
+    const rows = value.messages as Record<string, unknown>[];
+    if (rows.length === 0) return "Bu sohbette mesaj yok.";
+    return rows
+      .map((row) => `${row.from_me ? "Ben" : row.sender}: ${row.body}`)
+      .join("\n");
+  }
+
+  if (action === "list_listing" && value.listing) {
+    const row = value.listing as Record<string, unknown>;
+    const images = Array.isArray(row.images) ? (row.images as string[]) : [];
+    return [
+      `${row.title} — ${Number(row.price).toLocaleString("tr-TR")} CPM · ${row.status} · ${row.category}`,
+      `id: ${row.listing_id}`,
+      images.length > 0 ? `Fotoğraf (${images.length}): ${images.join(", ")}` : "Fotoğraf yok.",
+    ].join("\n");
+  }
+
+  if (action === "set_listing_images" && value.ok) {
+    const images = Array.isArray(value.images) ? (value.images as string[]) : [];
+    return `OK: ${value.title ?? "ilan"} fotoğrafları güncellendi (${images.length} adet).`;
+  }
+  if (action === "add_listing_images" && value.ok) {
+    const images = Array.isArray(value.images) ? (value.images as string[]) : [];
+    return `OK: fotoğraf eklendi. Toplam ${images.length} adet.`;
+  }
+  if (action === "remove_listing_image" && value.ok) {
+    const images = Array.isArray(value.images) ? (value.images as string[]) : [];
+    return `OK: fotoğraf kaldırıldı. Kalan: ${images.length} adet.`;
+  }
+  if ((action === "set_listing_status" || action === "restore_listing" || action === "bulk_status") && value.ok) {
+    if (value.updated !== undefined) return `OK: ${value.updated} ilan ${value.status} yapıldı.`;
+    return `OK: ilan durumu ${value.status} yapıldı.`;
+  }
+  if (action === "bulk_price" && value.ok) {
+    return `OK: ${value.updated} ilanın fiyatı güncellendi.`;
+  }
+  if (action === "duplicate_listing" && value.ok) {
+    return `OK: kopya oluşturuldu (gizli). id: ${value.listing_id} · ${value.title}`;
+  }
+  if (action === "update_listing_details" && value.ok) {
+    return `OK: ${value.title} güncellendi — ${Number(value.price).toLocaleString("tr-TR")} CPM · ${value.category}`;
+  }
+  if (action === "mark_conversation_read" && value.ok) {
+    return `OK: ${value.marked ?? 0} mesaj okundu işaretlendi.`;
+  }
+  if (action === "auto_reply_config" && value.ok) {
+    return `OK: otomatik cevap ${value.enabled ? "açık" : "kapalı"}. Metin: ${value.template ?? "—"}`;
+  }
+  if ((action === "approve_sale" || action === "decline_sale") && value.ok) {
+    return `OK: satış ${value.status === "approved" ? "onaylandı" : "reddedildi"}.`;
+  }
+  if (action === "update_profile" && value.ok) return "OK: profil güncellendi.";
+  if (action === "read_profile" && value.profile) {
+    const profile = value.profile as Record<string, unknown>;
+    return `${profile.username} · puan ${profile.rating ?? 0} · ${profile.review_count ?? 0} yorum · bio: ${profile.bio ?? "—"}`;
   }
 
   return JSON.stringify(value, null, 2);

@@ -28,12 +28,16 @@ type ChatOption = {
   unread: number;
 };
 
-const NEEDS_LISTING = ["update_price", "update_listing", "delete_listing", "renew_listing", "set_listing_images"];
+const NEEDS_LISTING = [
+  "update_price", "update_listing", "update_listing_details", "delete_listing", "renew_listing",
+  "set_listing_images", "add_listing_images", "remove_listing_image",
+  "set_listing_status", "restore_listing", "duplicate_listing", "list_listing",
+];
 const LISTING_IMAGES_BUCKET = "listing-images";
 const AUTO_KEY = "cpmsatis.ai.auto";
 
 function friendlyError(message: string) {
-  if (/Anahtar geçersiz/i.test(message)) return "Anahtar geçersiz. Profil sayfasından yeni anahtar al.";
+  if (/Anahtar geçersiz/i.test(message)) return "Anahtar geçersiz. Diğer > Yapay Zekâ bölümünden yeni anahtar al.";
   if (/iptal edilmiş/i.test(message)) return "Bu anahtar iptal edilmiş. Yeni anahtar oluştur.";
   if (/süresi dolmuş/i.test(message)) return "Anahtarın süresi dolmuş. Yeni anahtar oluştur.";
   if (/Could not find the function|schema cache|does not exist/i.test(message)) {
@@ -58,7 +62,7 @@ export default function AiBridgePage() {
   const [chats, setChats] = useState<ChatOption[]>([]);
 
   const [running, setRunning] = useState(false);
-  const [autoRun, setAutoRun] = useState(false);
+  const [autoRun, setAutoRun] = useState(true);
   const [images, setImages] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [imageNote, setImageNote] = useState<string | null>(null);
@@ -125,7 +129,7 @@ export default function AiBridgePage() {
     }
 
     try {
-      if (window.localStorage.getItem(AUTO_KEY) === "1") setAutoRun(true);
+      if (window.localStorage.getItem(AUTO_KEY) === "0") setAutoRun(false);
     } catch {
       // yok say
     }
@@ -154,15 +158,12 @@ export default function AiBridgePage() {
       setConversationId("");
       return;
     }
-    if (/(?:^|[?&])auto=1(?:&|$)/.test(commandText)) {
-      setAutoRun(true);
-      try {
-        window.localStorage.setItem(AUTO_KEY, "1");
-      } catch {
-        // yok say
-      }
-    }
+    if (/(?:^|[?&])auto=0(?:&|$)/.test(commandText)) setAutoRun(false);
+    if (/(?:^|[?&])auto=1(?:&|$)/.test(commandText)) setAutoRun(true);
     const next = parseCommand(commandText);
+    if (next && Array.isArray(next.payload.images) && next.payload.images.length > 0) {
+      setImages((next.payload.images as string[]).slice(0, 6));
+    }
     setParsed(next);
     if (next) {
       if (typeof next.payload.listing_id === "string") setListingId(next.payload.listing_id);
@@ -237,18 +238,20 @@ export default function AiBridgePage() {
     }
 
     let text = resultToText(parsed.action, response.data);
+    const fromCommand = Array.isArray(payload.images) ? (payload.images as string[]) : [];
+    const imageList = images.length > 0 ? images : fromCommand;
 
     // Fotoğraf varsa ve ilan oluşturuldu/düzenlendi ise fotoğrafları ayrı komutla ekle
-    if (images.length > 0 && ["create_listing", "update_listing"].includes(parsed.action)) {
+    if (imageList.length > 0 && ["create_listing", "update_listing", "update_listing_details"].includes(parsed.action)) {
       const created = response.data as { listing_id?: string } | null;
       const targetId = created?.listing_id ?? (payload.listing_id as string | undefined);
       if (targetId) {
         const imageRes = await runAction(token, {
           action: "set_listing_images",
-          payload: { listing_id: targetId, images },
+          payload: { listing_id: targetId, images: imageList },
         });
         if (imageRes.ok) {
-          text += `\nFotoğraf: ${images.length} adet eklendi.`;
+          text += `\nFotoğraf: ${imageList.length} adet eklendi.`;
           setImages([]);
         } else {
           text += `\nFotoğraf eklenemedi: ${imageRes.message}`;
@@ -288,8 +291,7 @@ export default function AiBridgePage() {
     const next = !autoRun;
     setAutoRun(next);
     try {
-      if (next) window.localStorage.setItem(AUTO_KEY, "1");
-      else window.localStorage.removeItem(AUTO_KEY);
+      window.localStorage.setItem(AUTO_KEY, next ? "1" : "0");
     } catch {
       // yok say
     }
@@ -562,7 +564,7 @@ export default function AiBridgePage() {
                   disabled={running}
                   className="btn btn-primary mt-3 h-10 w-full text-sm"
                 >
-                  {running ? <Spinner /> : <CheckIcon width={15} height={15} />} Onayla ve uygula
+                  {running ? <Spinner /> : <CheckIcon width={15} height={15} />} Çalıştır
                 </button>
               </div>
             )}
