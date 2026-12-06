@@ -48,6 +48,7 @@ import { FrameRing } from "@/components/frame-ring";
 import { InstallAppButton } from "@/components/pwa";
 import { DeleteAccountDialog } from "@/components/account/delete-account-dialog";
 import { cooldownSeconds, registerSend } from "@/lib/otp";
+import { AiAgentPanel } from "@/components/ai/ai-agent-panel";
 
 
 export default function ProfilePage() {
@@ -381,6 +382,8 @@ export default function ProfilePage() {
           <LanguagePicker />
         </div>
       </section>
+
+      <AiAgentPanel />
 
       <div className="mt-3 grid grid-cols-3 gap-2">
         <Link
