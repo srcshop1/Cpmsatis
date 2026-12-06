@@ -6,7 +6,17 @@ import { Spinner } from "@/components/ui/spinner";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useAuth } from "@/components/auth/auth-provider";
 
-type Scope = "read_listings" | "update_price" | "renew_listing" | "read_messages" | "reply_message" | "read_orders";
+type Scope =
+  | "read_listings"
+  | "update_price"
+  | "renew_listing"
+  | "read_messages"
+  | "reply_message"
+  | "read_orders"
+  | "create_listing"
+  | "edit_listing"
+  | "delete_listing"
+  | "auto_reply";
 
 const SCOPES: { value: Scope; label: string; desc: string }[] = [
   { value: "read_listings", label: "İlanlarımı okusun", desc: "Başlık, fiyat, durum" },
@@ -15,6 +25,10 @@ const SCOPES: { value: Scope; label: string; desc: string }[] = [
   { value: "read_messages", label: "Mesajları okusun", desc: "Sohbet listesi ve son mesajlar" },
   { value: "reply_message", label: "Mesaja cevap yazsın", desc: "Sohbette senin adına yazar" },
   { value: "read_orders", label: "Siparişleri görsün", desc: "Satış/alım durumu" },
+  { value: "create_listing", label: "İlan oluştursun", desc: "Fiyat sınırlarına uyarak yeni ilan" },
+  { value: "edit_listing", label: "İlan düzenlesin", desc: "Başlık, açıklama, kategori, fiyat" },
+  { value: "delete_listing", label: "İlan silsin", desc: "Silinen ilan geri alınabilir" },
+  { value: "auto_reply", label: "Otomatik cevap yazsın", desc: "Cevap bekleyen sohbetlere" },
 ];
 
 const ACTION_TR: Record<string, string> = {
@@ -23,6 +37,10 @@ const ACTION_TR: Record<string, string> = {
   update_price: "Fiyat güncellendi",
   renew_listing: "İlan yenilendi",
   reply_message: "Mesaj gönderildi",
+  create_listing: "İlan oluşturuldu",
+  update_listing: "İlan düzenlendi",
+  delete_listing: "İlan silindi",
+  auto_reply: "Otomatik cevap",
 };
 
 type Agent = {
@@ -100,6 +118,11 @@ export function AiAgentPanel() {
   const [freshToken, setFreshToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoTemplate, setAutoTemplate] = useState("");
+  const [autoCooldown, setAutoCooldown] = useState(60);
+  const [autoBusy, setAutoBusy] = useState(false);
+
   const load = useCallback(async () => {
     if (!supabase) return;
     setLoading(true);
@@ -116,6 +139,17 @@ export function AiAgentPanel() {
     }
     if (!auditRes.error) {
       setAudit(((auditRes.data as { rows?: AuditRow[] })?.rows ?? []) as AuditRow[]);
+    }
+    const autoRes = await supabase.rpc("ai_autoreply_get");
+    if (!autoRes.error) {
+      const data = autoRes.data as {
+        enabled?: boolean;
+        template?: string;
+        cooldown_minutes?: number;
+      } | null;
+      setAutoEnabled(Boolean(data?.enabled));
+      setAutoTemplate(data?.template ?? "");
+      setAutoCooldown(Number(data?.cooldown_minutes ?? 60));
     }
     setLoading(false);
   }, [supabase]);
@@ -185,6 +219,28 @@ export function AiAgentPanel() {
     await load();
   }
 
+  async function saveAutoReply(nextEnabled = autoEnabled) {
+    if (!supabase) return;
+    setAutoBusy(true);
+    setError(null);
+    const { error: rpcError } = await supabase.rpc("ai_autoreply_set", {
+      p_enabled: nextEnabled,
+      p_template: autoTemplate,
+      p_cooldown: autoCooldown,
+    });
+    setAutoBusy(false);
+    if (rpcError) {
+      setError(friendly(rpcError.message));
+      return;
+    }
+    setAutoEnabled(nextEnabled);
+    setNotice(
+      nextEnabled
+        ? "Otomatik cevap açıldı. Cevap bekleyen sohbetlere yapay zekâ ya da zamanlayıcı gönderir."
+        : "Otomatik cevap kapatıldı.",
+    );
+  }
+
   async function undo(id: string) {
     if (!supabase) return;
     setBusy(true);
@@ -248,6 +304,13 @@ KOMUTLAR
 5) update_price {listing_id, price}      -> fiyat günceller (taban/tavan zorunlu)
 6) renew_listing {listing_id}            -> ilanı 15 gün daha yayında tutar
 7) list_orders                           -> siparişler: sale_id, listing_title, role, status
+8) create_listing {title, price, category, description?, categories?}
+   -> yeni ilan açar. category: cpm1 | cpm2 | takas | satilik | cizim | krom
+9) update_listing {listing_id, title?, price?, description?, category?, categories?}
+   -> ilanı düzenler (yalnızca kendi ilanın, silinmiş ilan düzenlenemez)
+10) delete_listing {listing_id}           -> ilanı siler (geri alınabilir, kalıcı değil)
+11) list_needs_reply                      -> cevap bekleyen sohbetler (son mesaj karşı taraftan)
+12) auto_reply_run                        -> hazır metinle otomatik cevap gönderir
 
 ÖRNEK
 curl -X POST "${base}/rest/v1/rpc/ai_action" \\
@@ -268,6 +331,21 @@ Sık hatalar: "Günlük yazma limiti doldu" (bekle), "Anahtar iptal edilmiş" (k
 4. Kullanıcı "ilanlarımı yönet" derse: süresi dolanları yenile, fiyatı rakiplerin altına
    taban sınırını aşmadan çek, gelen mesajlara nazik ve kısa cevap yaz.
 5. Her işlemin sonucunu tek satırda raporla.
+
+HTTP YAPAMIYORSAN (ChatGPT / Gemini sohbet gibi araçsız uygulamalar)
+Sen istek atamıyorsan sorun değil: bana tek dokunuşla onaylayacağım bir bağlantı ver.
+Biçim:  https://srcshop1.github.io/Cpmsatis/ai/#<komut>?<alan>=<değer>
+Örnekler:
+  https://srcshop1.github.io/Cpmsatis/ai/#update_price?price=300000
+  https://srcshop1.github.io/Cpmsatis/ai/#create_listing?title=CPM2%20hesap&price=250000&category=cpm2
+  https://srcshop1.github.io/Cpmsatis/ai/#update_listing?title=CPM2%20hesap%20v2
+  https://srcshop1.github.io/Cpmsatis/ai/#delete_listing
+  https://srcshop1.github.io/Cpmsatis/ai/#reply_message?text=Merhaba%2C%20ilan%20hala%20yayinda
+  https://srcshop1.github.io/Cpmsatis/ai/#list_needs_reply
+Kurallar: boşluk yerine %20, Türkçe karakter yerine ASCII (ı=i, ş=s, ğ=g, ü=u, ö=o, ç=c).
+İlan/sohbet seçimini ben yaparım; sen sadece bağlantıyı ver.
+Ben onayladıktan sonra sonucu sana yapıştıracağım; ona göre devam et.
+(Ondan önce "cpm-ai: update_price fiyat=300000" biçiminde düz komut da verebilirsin.)
 
 GÜVENLİK
 - Anahtarı asla başka bir yere yazma, başka siteye gönderme, ekran görüntüsünde gösterme.
@@ -358,6 +436,19 @@ GÜVENLİK
               </p>
             </div>
           )}
+
+          <div className="mt-3 rounded-xl border border-accent/30 bg-accent/6 px-3 py-2.5">
+            <p className="text-[0.74rem] font-semibold">Köprü sayfası</p>
+            <p className="mt-0.5 text-[0.68rem] leading-relaxed text-muted-2">
+              <span>ChatGPT/Gemini istek atamıyorsa sorun değil: komutu bu sayfaya yapıştır, tek dokunuşla uygula.</span>
+            </p>
+            <a
+              href="/ai"
+              className="mt-1.5 inline-flex items-center gap-1 text-[0.72rem] font-semibold text-accent hover:underline"
+            >
+              Yapay Zekâ Köprüsü →
+            </a>
+          </div>
 
           <details className="mt-3 rounded-xl border border-line-soft bg-white/3 px-3 py-2">
             <summary className="cursor-pointer text-[0.75rem] font-semibold">Nasıl çalışır?</summary>
@@ -574,6 +665,71 @@ GÜVENLİK
               </div>
             </div>
           )}
+
+          {/* Otomatik cevap */}
+          <div className="mt-4 rounded-xl border border-line bg-white/3 p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[0.8rem] font-semibold">
+                  <span>Otomatik cevap</span>
+                </p>
+                <p className="mt-0.5 text-[0.66rem] leading-relaxed text-muted-2">
+                  <span>Cevap bekleyen sohbetlere hazır metni gönderir.</span>{" "}
+                  <code>{"{isim}"}</code> <span>karşı tarafın adıyla değişir.</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => saveAutoReply(!autoEnabled)}
+                disabled={autoBusy}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+                  autoEnabled ? "bg-accent" : "bg-white/10"
+                }`}
+                aria-pressed={autoEnabled}
+                aria-label="Otomatik cevap aç/kapat"
+              >
+                <span
+                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition ${
+                    autoEnabled ? "left-[1.4rem]" : "left-0.5"
+                  }`}
+                />
+              </button>
+            </div>
+            <textarea
+              value={autoTemplate}
+              onChange={(event) => setAutoTemplate(event.target.value)}
+              rows={3}
+              maxLength={1000}
+              className="field mt-2 resize-y text-[0.78rem]"
+              placeholder="Merhaba {isim}, mesajın için teşekkürler…"
+            />
+            <div className="mt-2 flex items-end gap-2">
+              <div className="w-32">
+                <label className="block text-[0.66rem] font-semibold uppercase tracking-wider text-muted-2">
+                  <span>Bekleme (dk)</span>
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={10080}
+                  value={autoCooldown}
+                  onChange={(event) => setAutoCooldown(Number(event.target.value))}
+                  className="field mt-1"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => saveAutoReply(autoEnabled)}
+                disabled={autoBusy}
+                className="btn btn-ghost h-10 flex-1 text-[0.75rem]"
+              >
+                {autoBusy ? <Spinner /> : <CheckIcon width={14} height={14} />} <span>Kaydet</span>
+              </button>
+            </div>
+            <p className="mt-1.5 text-[0.64rem] leading-relaxed text-muted-2">
+              <span>En fazla 10 sohbete aynı anda cevap yazar; aynı sohbete bekleme süresi dolmadan tekrar yazmaz.</span>
+            </p>
+          </div>
 
           {/* Günlük */}
           {audit.length > 0 && (

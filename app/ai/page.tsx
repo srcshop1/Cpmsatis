@@ -1,0 +1,455 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CheckIcon, CopyIcon, SparkIcon, XIcon } from "@/components/icons";
+import { Spinner } from "@/components/ui/spinner";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import {
+  AI_TOKEN_KEY,
+  describeCommand,
+  isDestructive,
+  parseCommand,
+  resultToText,
+  type ParsedCommand,
+} from "@/lib/ai-bridge";
+
+type ListingOption = {
+  listing_id: string;
+  title: string;
+  price: number;
+  status: string;
+};
+
+type ChatOption = {
+  conversation_id: string;
+  with_user: string;
+  last_message: string | null;
+  unread: number;
+};
+
+const NEEDS_LISTING = ["update_price", "update_listing", "delete_listing", "renew_listing"];
+
+function friendlyError(message: string) {
+  if (/Anahtar geçersiz/i.test(message)) return "Anahtar geçersiz. Profil sayfasından yeni anahtar al.";
+  if (/iptal edilmiş/i.test(message)) return "Bu anahtar iptal edilmiş. Yeni anahtar oluştur.";
+  if (/süresi dolmuş/i.test(message)) return "Anahtarın süresi dolmuş. Yeni anahtar oluştur.";
+  if (/Could not find the function|schema cache|does not exist/i.test(message)) {
+    return "Yapay zekâ modülü kurulmamış. Yönetici SQL dosyalarını çalıştırmalı.";
+  }
+  return message.replace(/^RaiseException:?\s*/i, "");
+}
+
+export default function AiBridgePage() {
+  const supabase = useMemo(() => getSupabaseBrowserClient(), []);
+
+  const [token, setToken] = useState<string | null>(null);
+  const [tokenDraft, setTokenDraft] = useState("");
+  const [ready, setReady] = useState(false);
+
+  const [commandText, setCommandText] = useState("");
+  const [parsed, setParsed] = useState<ParsedCommand | null>(null);
+  const [listingId, setListingId] = useState("");
+  const [conversationId, setConversationId] = useState("");
+
+  const [listings, setListings] = useState<ListingOption[]>([]);
+  const [chats, setChats] = useState<ChatOption[]>([]);
+
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const runAction = useCallback(
+    async (authToken: string, command: ParsedCommand) => {
+      if (!supabase) return { ok: false as const, message: "Bağlantı kurulamadı" };
+      const { data, error: rpcError } = await supabase.rpc("ai_action", {
+        p_token: authToken,
+        p_action: command.action,
+        p_payload: command.payload,
+      });
+      if (rpcError) return { ok: false as const, message: friendlyError(rpcError.message) };
+      return { ok: true as const, data };
+    },
+    [supabase],
+  );
+
+  const loadLists = useCallback(
+    async (authToken: string) => {
+      const [listingRes, chatRes] = await Promise.all([
+        runAction(authToken, { action: "list_my_listings", payload: {} }),
+        runAction(authToken, { action: "list_messages", payload: {} }),
+      ]);
+      if (listingRes.ok) {
+        const rows = (listingRes.data as { listings?: ListingOption[] })?.listings ?? [];
+        setListings(rows.filter((row) => row.status !== "removed"));
+      }
+      if (chatRes.ok) {
+        const rows = (chatRes.data as { conversations?: ChatOption[] })?.conversations ?? [];
+        setChats(rows);
+      }
+    },
+    [runAction],
+  );
+
+  // Anahtarı yükle (URL'de #t=... varsa onu kullan)
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = window.localStorage.getItem(AI_TOKEN_KEY);
+    } catch {
+      saved = null;
+    }
+
+    const hash = window.location.hash.replace(/^#/, "");
+    const tokenMatch = hash.match(/^t=(.+)$/);
+    if (tokenMatch) {
+      const incoming = decodeURIComponent(tokenMatch[1]);
+      try {
+        window.localStorage.setItem(AI_TOKEN_KEY, incoming);
+      } catch {
+        // yok say
+      }
+      setToken(incoming);
+      window.history.replaceState(null, "", window.location.pathname);
+    } else {
+      setToken(saved);
+      if (hash) setCommandText(hash);
+    }
+    setReady(true);
+  }, []);
+
+  // Bağlantı ile gelen komut (hash değişirse de)
+  useEffect(() => {
+    const onHash = () => {
+      const hash = window.location.hash.replace(/^#/, "");
+      if (!hash) return;
+      if (hash.startsWith("t=")) return;
+      setCommandText(hash);
+      setResult(null);
+      setError(null);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  // Metin değişince önizleme
+  useEffect(() => {
+    if (!commandText.trim()) {
+      setParsed(null);
+      setListingId("");
+      setConversationId("");
+      return;
+    }
+    const next = parseCommand(commandText);
+    setParsed(next);
+    if (next) {
+      if (typeof next.payload.listing_id === "string") setListingId(next.payload.listing_id);
+      if (typeof next.payload.conversation_id === "string") {
+        setConversationId(next.payload.conversation_id);
+      }
+    }
+  }, [commandText]);
+
+  useEffect(() => {
+    if (token) void loadLists(token);
+  }, [token, loadLists]);
+
+  function saveToken() {
+    const clean = tokenDraft.trim();
+    if (!/^cpm_ai_[a-f0-9]{10,}$/i.test(clean)) {
+      setError("Anahtar cpm_ai_ ile başlar ve uzun bir kod olur.");
+      return;
+    }
+    try {
+      window.localStorage.setItem(AI_TOKEN_KEY, clean);
+    } catch {
+      // yok say
+    }
+    setToken(clean);
+    setTokenDraft("");
+    setError(null);
+    setResult(null);
+  }
+
+  function forgetToken() {
+    try {
+      window.localStorage.removeItem(AI_TOKEN_KEY);
+    } catch {
+      // yok say
+    }
+    setToken(null);
+    setParsed(null);
+    setResult(null);
+  }
+
+  async function run() {
+    if (!token || !parsed) return;
+
+    const payload: Record<string, unknown> = { ...parsed.payload };
+    if (NEEDS_LISTING.includes(parsed.action) && !payload.listing_id) {
+      if (!listingId) {
+        setError("Önce bir ilan seç.");
+        return;
+      }
+      payload.listing_id = listingId;
+    }
+    if (parsed.action === "reply_message" && !payload.conversation_id) {
+      if (!conversationId) {
+        setError("Önce bir sohbet seç.");
+        return;
+      }
+      payload.conversation_id = conversationId;
+    }
+    if (parsed.action === "list_messages" && conversationId && !payload.conversation_id) {
+      payload.conversation_id = conversationId;
+    }
+
+    setRunning(true);
+    setError(null);
+    setResult(null);
+    const response = await runAction(token, { action: parsed.action, payload });
+    setRunning(false);
+    if (!response.ok) {
+      setError(response.message);
+      return;
+    }
+    setResult(resultToText(parsed.action, response.data));
+    if (parsed.action !== "whoami") void loadLists(token);
+  }
+
+  async function copyResult() {
+    if (!result) return;
+    try {
+      await navigator.clipboard.writeText(result);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Kopyalanamadı, metni elle seç.");
+    }
+  }
+
+  const listingTitle = listings.find((row) => row.listing_id === listingId)?.title;
+  const chatUser = chats.find((row) => row.conversation_id === conversationId)?.with_user;
+  const needsListing = parsed ? NEEDS_LISTING.includes(parsed.action) && !parsed.payload.listing_id : false;
+  const needsChat = parsed
+    ? ["reply_message", "list_messages"].includes(parsed.action) && !parsed.payload.conversation_id
+    : false;
+
+  if (!ready) {
+    return (
+      <main className="mx-auto flex min-h-screen w-full max-w-xl items-center justify-center px-4">
+        <Spinner />
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto min-h-screen w-full max-w-xl px-4 py-6">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-start gap-2">
+          <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-accent/40 bg-accent/10 text-accent">
+            <SparkIcon width={17} height={17} />
+          </span>
+          <div>
+            <h1 className="text-lg font-extrabold tracking-tight">Yapay Zekâ Köprüsü</h1>
+            <p className="mt-0.5 text-[0.72rem] leading-relaxed text-muted-2">
+              HTTP isteği atamayan yapay zekâlar için: komutu buraya yapıştır, tek dokunuşla uygula.
+            </p>
+          </div>
+        </div>
+        <Link href="/" className="shrink-0 text-[0.72rem] font-semibold text-muted-2 hover:text-text">
+          Ana sayfa
+        </Link>
+      </div>
+
+      {!token ? (
+        <section className="mt-5 card p-4">
+          <h2 className="text-sm font-bold">1. Anahtarını bağla</h2>
+          <p className="mt-1 text-[0.72rem] leading-relaxed text-muted-2">
+            Profil → Yapay Zekâ Devri → Anahtar oluştur. Çıkan <code>cpm_ai_…</code> kodunu buraya bir kez
+            yapıştır. Kod yalnızca bu tarayıcıda saklanır, sunucuya yazılmaz.
+          </p>
+          <input
+            value={tokenDraft}
+            onChange={(event) => setTokenDraft(event.target.value)}
+            placeholder="cpm_ai_…"
+            className="field mt-3"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="button" onClick={saveToken} className="btn btn-primary mt-2 h-10 w-full text-sm">
+            <CheckIcon width={15} height={15} /> Anahtarı kaydet
+          </button>
+          {error && (
+            <p className="mt-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-[0.7rem] text-danger">
+              {error}
+            </p>
+          )}
+          <Link
+            href="/profil"
+            className="mt-3 block text-center text-[0.72rem] font-semibold text-accent hover:underline"
+          >
+            Profilde anahtar oluştur →
+          </Link>
+        </section>
+      ) : (
+        <>
+          <section className="mt-4 card p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold">2. Komut</h2>
+              <button
+                type="button"
+                onClick={forgetToken}
+                className="text-[0.7rem] font-semibold text-danger hover:underline"
+              >
+                Anahtarı kaldır
+              </button>
+            </div>
+            <p className="mt-1 text-[0.7rem] leading-relaxed text-muted-2">
+              Yapay zekânın verdiği bağlantıya dokunduysan komut aşağıda hazır. Yapıştırmak için de kutuyu
+              kullanabilirsin.
+            </p>
+
+            <textarea
+              value={commandText}
+              onChange={(event) => setCommandText(event.target.value)}
+              rows={3}
+              spellCheck={false}
+              placeholder={"update_price?price=300000  ·  create_listing?title=...&price=...&category=cpm2\ncpm-ai: reply_message sohbet=... mesaj=Merhaba"}
+              className="field mt-2 resize-y font-mono text-[0.75rem]"
+            />
+
+            {parsed && (
+              <div className="mt-3 rounded-xl border border-accent/40 bg-accent/8 p-3">
+                <p className="text-[0.7rem] font-semibold uppercase tracking-wider text-accent">Önizleme</p>
+                <p className="mt-1 text-[0.8rem] leading-relaxed text-text">
+                  {describeCommand(parsed, listingTitle, chatUser)}
+                </p>
+
+                {needsListing && (
+                  <div className="mt-2">
+                    <label className="block text-[0.66rem] font-semibold uppercase tracking-wider text-muted-2">
+                      İlan seç
+                    </label>
+                    <select
+                      value={listingId}
+                      onChange={(event) => setListingId(event.target.value)}
+                      className="field mt-1"
+                    >
+                      <option value="">— seç —</option>
+                      {listings.map((row) => (
+                        <option key={row.listing_id} value={row.listing_id}>
+                          {row.title} · {Number(row.price).toLocaleString("tr-TR")} CPM
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {needsChat && (
+                  <div className="mt-2">
+                    <label className="block text-[0.66rem] font-semibold uppercase tracking-wider text-muted-2">
+                      Sohbet seç
+                    </label>
+                    <select
+                      value={conversationId}
+                      onChange={(event) => setConversationId(event.target.value)}
+                      className="field mt-1"
+                    >
+                      <option value="">— seç —</option>
+                      {chats.map((row) => (
+                        <option key={row.conversation_id} value={row.conversation_id}>
+                          {row.with_user} · {String(row.last_message ?? "").slice(0, 40)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {isDestructive(parsed.action) && (
+                  <p className="mt-2 rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[0.68rem] text-danger">
+                    Bu işlem ilanı siler. Panelden geri alabilirsin.
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={run}
+                  disabled={running}
+                  className="btn btn-primary mt-3 h-10 w-full text-sm"
+                >
+                  {running ? <Spinner /> : <CheckIcon width={15} height={15} />} Onayla ve uygula
+                </button>
+              </div>
+            )}
+
+            {error && (
+              <p className="mt-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-[0.7rem] leading-relaxed text-danger">
+                {error}
+              </p>
+            )}
+          </section>
+
+          {result && (
+            <section className="mt-3 card p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold">3. Sonuç</h2>
+                <button
+                  type="button"
+                  onClick={copyResult}
+                  className="btn btn-ghost h-8 px-2.5 text-[0.7rem]"
+                >
+                  {copied ? <CheckIcon width={13} height={13} /> : <CopyIcon width={13} height={13} />}
+                  {copied ? "Kopyalandı" : "Kopyala"}
+                </button>
+              </div>
+              <p className="mt-1 text-[0.68rem] text-muted-2">
+                Bu metni kopyalayıp yapay zekâya yapıştır; o da devam etsin.
+              </p>
+              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-xl bg-black/40 p-3 text-[0.72rem] leading-relaxed text-text">
+                {result}
+              </pre>
+            </section>
+          )}
+
+          <section className="mt-3 card p-4">
+            <h2 className="text-sm font-bold">Hazır komutlar</h2>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[
+                "whoami",
+                "list_my_listings",
+                "list_needs_reply",
+                "auto_reply_run",
+                "list_orders",
+              ].map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => {
+                    setCommandText(item);
+                    setResult(null);
+                    setError(null);
+                  }}
+                  className="chip px-2.5 py-1 font-mono text-[0.68rem]"
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[0.68rem] leading-relaxed text-muted-2">
+              Yapay zekâya şunu söyle: &quot;HTTP atamıyorsan bana{" "}
+              <code>site/ai/#komut</code> biçiminde bağlantı ver.&quot; Örnek:{" "}
+              <code>ai/#update_price?price=300000</code>
+            </p>
+          </section>
+        </>
+      )}
+
+      <p className="mt-4 flex items-start gap-1.5 text-[0.66rem] leading-relaxed text-muted-2">
+        <XIcon width={12} height={12} className="mt-0.5 shrink-0" />
+        Anahtarını kimseye gönderme. Bu sayfa yalnızca senin tarayıcında çalışır; her onayı sen verirsin.
+      </p>
+    </main>
+  );
+}
