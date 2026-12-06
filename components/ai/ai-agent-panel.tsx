@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CopyIcon, CheckIcon, TrashIcon, SparkIcon, ClockIcon } from "@/components/icons";
 import { Spinner } from "@/components/ui/spinner";
@@ -442,12 +443,12 @@ GÜVENLİK
             <p className="mt-0.5 text-[0.68rem] leading-relaxed text-muted-2">
               <span>ChatGPT/Gemini istek atamıyorsa sorun değil: komutu bu sayfaya yapıştır, tek dokunuşla uygula.</span>
             </p>
-            <a
+            <Link
               href="/ai"
               className="mt-1.5 inline-flex items-center gap-1 text-[0.72rem] font-semibold text-accent hover:underline"
             >
               Yapay Zekâ Köprüsü →
-            </a>
+            </Link>
           </div>
 
           <details className="mt-3 rounded-xl border border-line-soft bg-white/3 px-3 py-2">
