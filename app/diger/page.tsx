@@ -12,6 +12,7 @@ import {
   HeartIcon,
   MessageIcon,
   ShieldIcon,
+  SparkIcon,
   UsersIcon,
 } from "@/components/icons";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -38,6 +39,13 @@ const menuItems = [
     description: "Gereksinimleri gör, başvurunu yap",
     icon: <ShieldIcon width={19} height={19} />,
     badge: null,
+  },
+  {
+    href: "/ai",
+    title: "Yapay Zekâ Köprüsü",
+    description: "Yapay zekânın komutunu onayla ve uygula",
+    icon: <SparkIcon width={19} height={19} />,
+    badge: "Yeni",
   },
   {
     href: "/diger/canli-destek",
