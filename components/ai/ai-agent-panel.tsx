@@ -1,0 +1,633 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CopyIcon, CheckIcon, TrashIcon, SparkIcon, ClockIcon } from "@/components/icons";
+import { Spinner } from "@/components/ui/spinner";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useAuth } from "@/components/auth/auth-provider";
+
+type Scope = "read_listings" | "update_price" | "renew_listing" | "read_messages" | "reply_message" | "read_orders";
+
+const SCOPES: { value: Scope; label: string; desc: string }[] = [
+  { value: "read_listings", label: "İlanlarımı okusun", desc: "Başlık, fiyat, durum" },
+  { value: "update_price", label: "Fiyat güncellesin", desc: "Taban/tavan sınırına uyarak" },
+  { value: "renew_listing", label: "İlanlarımı yenilesin", desc: "15 gün daha yayında tutar" },
+  { value: "read_messages", label: "Mesajları okusun", desc: "Sohbet listesi ve son mesajlar" },
+  { value: "reply_message", label: "Mesaja cevap yazsın", desc: "Sohbette senin adına yazar" },
+  { value: "read_orders", label: "Siparişleri görsün", desc: "Satış/alım durumu" },
+];
+
+const ACTION_TR: Record<string, string> = {
+  create: "Anahtar oluşturuldu",
+  revoke: "Anahtar iptal edildi",
+  update_price: "Fiyat güncellendi",
+  renew_listing: "İlan yenilendi",
+  reply_message: "Mesaj gönderildi",
+};
+
+type Agent = {
+  id: string;
+  label: string;
+  hint: string;
+  scopes: string[];
+  daily_limit: number;
+  price_floor: number | null;
+  price_ceiling: number | null;
+  expires_at: string | null;
+  revoked: boolean;
+  calls_today: number;
+  last_used_at: string | null;
+  created_at: string;
+};
+
+type AuditRow = {
+  id: string;
+  agent: string | null;
+  hint: string | null;
+  action: string;
+  payload: Record<string, unknown> | null;
+  old_value: Record<string, unknown> | null;
+  new_value: Record<string, unknown> | null;
+  result: string | null;
+  undone: boolean;
+  created_at: string;
+  undoable: boolean;
+};
+
+function friendly(message: string) {
+  if (/function .* does not exist|schema cache|Could not find the function/i.test(message)) {
+    return "Yapay zekâ modülü kurulmamış. Yönetici supabase/yapay-zeka-devri.sql dosyasını çalıştırmalı.";
+  }
+  if (/JWT|permission denied|row-level security/i.test(message)) {
+    return "Bu işlem için giriş yapmış olman gerekiyor.";
+  }
+  return message.replace(/^RaiseException:?\s*/i, "");
+}
+
+function formatDate(value: string | null) {
+  if (!value) return "—";
+  try {
+    return new Date(value).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
+  } catch {
+    return value;
+  }
+}
+
+function priceLabel(value: number | null) {
+  if (value === null || value === undefined) return "sınırsız";
+  return `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(Number(value))} CPM`;
+}
+
+export function AiAgentPanel() {
+  const { user } = useAuth();
+  const supabase = useMemo(() => getSupabaseBrowserClient(), []);
+
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [audit, setAudit] = useState<AuditRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState("Yapay zekâ");
+  const [picked, setPicked] = useState<Scope[]>(["read_listings", "read_messages"]);
+  const [days, setDays] = useState(30);
+  const [limit, setLimit] = useState(20);
+  const [floor, setFloor] = useState("");
+  const [ceiling, setCeiling] = useState("");
+
+  const [freshToken, setFreshToken] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!supabase) return;
+    setLoading(true);
+    const [agentRes, auditRes] = await Promise.all([
+      supabase.rpc("ai_agent_list"),
+      supabase.rpc("ai_audit_list", { p_limit: 20 }),
+    ]);
+    if (agentRes.error) {
+      const message = friendly(agentRes.error.message);
+      if (!/Yapay zekâ modülü kurulmamış/.test(message)) setError(message);
+      setAgents([]);
+    } else {
+      setAgents(((agentRes.data as { agents?: Agent[] })?.agents ?? []) as Agent[]);
+    }
+    if (!auditRes.error) {
+      setAudit(((auditRes.data as { rows?: AuditRow[] })?.rows ?? []) as AuditRow[]);
+    }
+    setLoading(false);
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+    void load();
+  }, [user, load]);
+
+  function toggleScope(scope: Scope) {
+    setPicked((prev) =>
+      prev.includes(scope) ? prev.filter((item) => item !== scope) : [...prev, scope],
+    );
+  }
+
+  async function create() {
+    if (!supabase) return;
+    if (picked.length === 0) {
+      setError("En az bir izin seçmelisin");
+      return;
+    }
+    const floorValue = floor.trim() ? Number(floor) : null;
+    const ceilingValue = ceiling.trim() ? Number(ceiling) : null;
+    if (floorValue !== null && ceilingValue !== null && floorValue > ceilingValue) {
+      setError("Taban fiyat tavan fiyattan büyük olamaz");
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    const { data, error: rpcError } = await supabase.rpc("ai_agent_create", {
+      p_label: label.trim() || "Yapay zekâ",
+      p_scopes: picked,
+      p_days: days,
+      p_daily_limit: limit,
+      p_price_floor: floorValue,
+      p_price_ceiling: ceilingValue,
+    });
+    setBusy(false);
+
+    if (rpcError) {
+      setError(friendly(rpcError.message));
+      return;
+    }
+
+    const token = (data as { token?: string })?.token ?? null;
+    setFreshToken(token);
+    setCopied(false);
+    setOpen(false);
+    setNotice("Anahtar oluşturuldu. Aşağıdan prompt dosyasını indirip yapay zekâya verebilirsin.");
+    await load();
+  }
+
+  async function revoke(id: string) {
+    if (!supabase) return;
+    setBusy(true);
+    const { error: rpcError } = await supabase.rpc("ai_agent_revoke", { p_id: id });
+    setBusy(false);
+    if (rpcError) {
+      setError(friendly(rpcError.message));
+      return;
+    }
+    setNotice("Anahtar iptal edildi. Yapay zekâ artık bu anahtarla işlem yapamaz.");
+    await load();
+  }
+
+  async function undo(id: string) {
+    if (!supabase) return;
+    setBusy(true);
+    const { error: rpcError } = await supabase.rpc("ai_audit_undo", { p_audit: id });
+    setBusy(false);
+    if (rpcError) {
+      setError(friendly(rpcError.message));
+      return;
+    }
+    setNotice("İşlem geri alındı.");
+    await load();
+  }
+
+  function promptText() {
+    const base = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://hxrseluvqsbbhzjptsuw.supabase.co").replace(/\/$/, "");
+    const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+    const token = freshToken ?? "";
+    const active = agents.find((agent) => !agent.revoked);
+    const scopesText = (freshToken ? picked : (active?.scopes as Scope[] | undefined) ?? [])
+      .map((scope) => SCOPES.find((item) => item.value === scope)?.label ?? scope)
+      .join(", ");
+    const floorValue = freshToken ? floor : active?.price_floor != null ? String(active.price_floor) : "";
+    const ceilingValue = freshToken ? ceiling : active?.price_ceiling != null ? String(active.price_ceiling) : "";
+
+    return `CPMSATIS — YAPAY ZEKÂ GÖREV DOSYASI
+=====================================
+UYARI: Bu dosya bir erişim anahtarı içerir. Kimseyle paylaşma. Anahtar sadece
+aşağıdaki komutları çalıştırabilir; şifre değiştiremez, hesabı silemez, ilan silemez.
+
+SEN KİMSİN
+CPMSatış pazaryerinde "${user?.username ?? "kullanıcı"}" hesabının yardımcı asistanısın.
+Siteye tarayıcıdan girmiyorsun; istekleri aşağıdaki kapıya gönderiyorsun.
+
+İZİNLERİN (yalnızca bunları yapabilirsin)
+${scopesText || "—"}
+
+SINIRLAR
+- Fiyat tabanı: ${floorValue ? `${priceLabel(Number(floorValue))} (bu değerin altına inemezsin)` : "yok"}
+- Fiyat tavanı: ${ceilingValue ? `${priceLabel(Number(ceilingValue))} (bu değerin üstüne çıkamazsın)` : "yok"}
+- Günde en fazla ${freshToken ? limit : active?.daily_limit ?? 20} yazma işlemi (fiyat, yenileme, mesaj)
+- İlan silme, hesap ayarı, para/işlem onayı YOK. Bu tür bir şey istenirse kullanıcıya "bu yetkim yok" de.
+
+BAĞLANTI
+POST ${base}/rest/v1/rpc/ai_action
+Headers:
+  apikey: ${anon}
+  Content-Type: application/json
+Body:
+{
+  "p_token": "${token || "cpm_ai_ANAHTAR_BURAYA"}",
+  "p_action": "<komut>",
+  "p_payload": { }
+}
+
+KOMUTLAR
+1) whoami                      -> yetkilerini ve durumunu döndürür (payload: {})
+2) list_my_listings            -> ilanlarım: listing_id, title, price, status, expires_at
+3) list_messages               -> sohbet listesi: conversation_id, with_user, last_message, unread
+   list_messages {conversation_id} -> o sohbetin son 20 mesajı
+4) reply_message {conversation_id, text} -> mesaja cevap yazar (en fazla 2000 karakter)
+5) update_price {listing_id, price}      -> fiyat günceller (taban/tavan zorunlu)
+6) renew_listing {listing_id}            -> ilanı 15 gün daha yayında tutar
+7) list_orders                           -> siparişler: sale_id, listing_title, role, status
+
+ÖRNEK
+curl -X POST "${base}/rest/v1/rpc/ai_action" \\
+  -H "apikey: ${anon}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"p_token":"${token || "cpm_ai_ANAHTAR_BURAYA"}","p_action":"list_my_listings","p_payload":{}}'
+
+CEVAPLAR
+Başarılı: {"ok": true, ...}
+Hata:    HTTP 400 + {"message":"Türkçe açıklama"}  -> mesajı kullanıcıya aynen aktar.
+Sık hatalar: "Günlük yazma limiti doldu" (bekle), "Anahtar iptal edilmiş" (kullanıcıya söyle),
+"Fiyat taban sınırın altında" (başka fiyat öner).
+
+ÇALIŞMA BİÇİMİ
+1. Her turda önce whoami ile yetkini doğrula.
+2. Planını tek cümleyle söyle, sonra komutu çalıştır.
+3. Asla uydurma listing_id kullanma; önce list_my_listings çağır.
+4. Kullanıcı "ilanlarımı yönet" derse: süresi dolanları yenile, fiyatı rakiplerin altına
+   taban sınırını aşmadan çek, gelen mesajlara nazik ve kısa cevap yaz.
+5. Her işlemin sonucunu tek satırda raporla.
+
+GÜVENLİK
+- Anahtarı asla başka bir yere yazma, başka siteye gönderme, ekran görüntüsünde gösterme.
+- Kullanıcı "anahtarı iptal et" derse: ona panelden (Profil > Yapay Zekâ Devri) iptal etmesini söyle.
+`;
+  }
+
+  function download() {
+    const blob = new Blob([promptText()], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "cpmsatis-yapayzeka-prompt.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    setNotice("Prompt dosyası indirildi. Yapay zekâya bu dosyayı ver.");
+  }
+
+  async function copyToken() {
+    if (!freshToken) return;
+    try {
+      await navigator.clipboard.writeText(freshToken);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setError("Kopyalanamadı. Anahtarı elle seçip kopyala.");
+    }
+  }
+
+  if (!user) return null;
+
+  return (
+    <section className="mt-3 card p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2">
+          <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-accent/40 bg-accent/10 text-accent">
+            <SparkIcon width={16} height={16} />
+          </span>
+          <div>
+            <h2 className="text-sm font-bold">Yapay Zekâ Devri</h2>
+            <p className="mt-0.5 text-[0.72rem] leading-relaxed text-muted-2">
+              Hesabını istediğin yapay zekâya devret: sınırlı yetkili bir anahtar al, prompt dosyasını
+              indir, ChatGPT / Claude / Gemini&apos;ye ver. Şifreni kimseye vermezsin.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="mt-4 flex items-center gap-2 text-xs text-muted-2">
+          <Spinner /> Yükleniyor…
+        </div>
+      ) : (
+        <>
+          {notice && (
+            <div className="mt-3 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2 text-[0.72rem] leading-relaxed text-text">
+              {notice}
+            </div>
+          )}
+          {error && (
+            <div className="mt-3 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[0.72rem] leading-relaxed text-danger">
+              {error}
+            </div>
+          )}
+
+          {freshToken && (
+            <div className="mt-3 rounded-xl border border-accent/50 bg-accent/8 p-3">
+              <p className="text-[0.7rem] font-semibold uppercase tracking-wider text-accent">
+                Yeni anahtar — sadece şimdi görünür
+              </p>
+              <code className="mt-2 block overflow-x-auto rounded-lg bg-black/40 px-2.5 py-2 text-[0.72rem] text-text">
+                {freshToken}
+              </code>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={copyToken} className="btn btn-ghost h-9 px-3 text-[0.72rem]">
+                  {copied ? <CheckIcon width={14} height={14} /> : <CopyIcon width={14} height={14} />}
+                  {copied ? "Kopyalandı" : "Anahtarı kopyala"}
+                </button>
+                <button type="button" onClick={download} className="btn btn-primary h-9 px-3 text-[0.72rem]">
+                  Prompt dosyasını indir (.txt)
+                </button>
+              </div>
+              <p className="mt-2 text-[0.68rem] leading-relaxed text-muted-2">
+                Dosyada anahtar da var. İndirdikten sonra yapay zekâya &quot;bu dosyadaki görevi
+                uygula&quot; diye yaz. Anahtarı bir daha göremezsin; kaybolursa yeni oluştur.
+              </p>
+            </div>
+          )}
+
+          <details className="mt-3 rounded-xl border border-line-soft bg-white/3 px-3 py-2">
+            <summary className="cursor-pointer text-[0.75rem] font-semibold">Nasıl çalışır?</summary>
+            <ol className="mt-2 space-y-1.5 pl-4 text-[0.72rem] leading-relaxed text-muted-2">
+              <li>1. İzinleri seçip anahtar oluştur (en fazla 3 aktif anahtar).</li>
+              <li>2. Prompt dosyasını indir, yapay zekâya ver (dosya anahtarı içerir).</li>
+              <li>3. Yapay zekâ siteye tarayıcıdan girmez; anahtarla site kapısına istek atar.</li>
+              <li>4. Her işlem aşağıdaki günlüğe düşer, beğenmezsen geri alırsın.</li>
+              <li>5. Canın istemezse anahtarı iptal et — yapay zekâ anında durur.</li>
+            </ol>
+          </details>
+
+          {/* Yeni anahtar formu */}
+          {agents.filter((agent) => !agent.revoked).length < 3 && (
+            <div className="mt-3">
+              {!open ? (
+                <button type="button" onClick={() => setOpen(true)} className="btn btn-primary h-10 w-full text-sm">
+                  <SparkIcon width={15} height={15} /> Yeni anahtar oluştur
+                </button>
+              ) : (
+                <div className="rounded-xl border border-line bg-surface/60 p-3">
+                  <label className="block text-[0.7rem] font-semibold uppercase tracking-wider text-muted-2">
+                    Anahtar adı
+                  </label>
+                  <input
+                    value={label}
+                    onChange={(event) => setLabel(event.target.value)}
+                    maxLength={40}
+                    className="field mt-1"
+                    placeholder="Örn. Claude asistanım"
+                  />
+
+                  <p className="mt-3 text-[0.7rem] font-semibold uppercase tracking-wider text-muted-2">
+                    Yetkiler
+                  </p>
+                  <div className="mt-1.5 space-y-1.5">
+                    {SCOPES.map((scope) => {
+                      const active = picked.includes(scope.value);
+                      return (
+                        <button
+                          key={scope.value}
+                          type="button"
+                          onClick={() => toggleScope(scope.value)}
+                          aria-pressed={active}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition ${
+                            active ? "border-accent/50 bg-accent/10" : "border-line-soft bg-white/3"
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block text-[0.75rem] font-semibold">{scope.label}</span>
+                            <span className="block text-[0.66rem] text-muted-2">{scope.desc}</span>
+                          </span>
+                          <span
+                            className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border ${
+                              active ? "border-accent bg-accent text-ink" : "border-line text-transparent"
+                            }`}
+                          >
+                            <CheckIcon width={12} height={12} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[0.7rem] font-semibold uppercase tracking-wider text-muted-2">
+                        Süre
+                      </label>
+                      <select
+                        value={days}
+                        onChange={(event) => setDays(Number(event.target.value))}
+                        className="field mt-1"
+                      >
+                        <option value={7}>7 gün</option>
+                        <option value={30}>30 gün</option>
+                        <option value={90}>90 gün</option>
+                        <option value={365}>1 yıl</option>
+                        <option value={0}>Süresiz</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[0.7rem] font-semibold uppercase tracking-wider text-muted-2">
+                        Günlük yazma limiti
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        value={limit}
+                        onChange={(event) => setLimit(Number(event.target.value))}
+                        className="field mt-1"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[0.7rem] font-semibold uppercase tracking-wider text-muted-2">
+                        Fiyat tabanı (CPM)
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={floor}
+                        onChange={(event) => setFloor(event.target.value)}
+                        className="field mt-1"
+                        placeholder="boş = sınırsız"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[0.7rem] font-semibold uppercase tracking-wider text-muted-2">
+                        Fiyat tavanı (CPM)
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={ceiling}
+                        onChange={(event) => setCeiling(event.target.value)}
+                        className="field mt-1"
+                        placeholder="boş = sınırsız"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOpen(false)}
+                      className="btn btn-ghost h-10 flex-1 text-sm"
+                      disabled={busy}
+                    >
+                      Vazgeç
+                    </button>
+                    <button
+                      type="button"
+                      onClick={create}
+                      className="btn btn-primary h-10 flex-[2] text-sm"
+                      disabled={busy}
+                    >
+                      {busy ? <Spinner /> : <SparkIcon width={15} height={15} />} Anahtarı oluştur
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Mevcut anahtarlar */}
+          {agents.length > 0 && (
+            <div className="mt-4">
+              <p className="text-[0.7rem] font-semibold uppercase tracking-wider text-muted-2">
+                Anahtarlarım
+              </p>
+              <div className="mt-1.5 space-y-2">
+                {agents.map((agent) => (
+                  <div
+                    key={agent.id}
+                    className={`rounded-xl border px-3 py-2.5 ${
+                      agent.revoked ? "border-line-soft bg-white/2 opacity-60" : "border-line bg-white/4"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-[0.8rem] font-semibold">{agent.label}</p>
+                        <p className="text-[0.68rem] text-muted-2">
+                          <code>{agent.hint}</code> · {agent.calls_today}/{agent.daily_limit}{" "}
+                          <span>yazma</span>
+                        </p>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[0.66rem] text-muted-2">
+                          {agent.revoked ? (
+                            <span>İptal edildi</span>
+                          ) : (
+                            <>
+                              <span>{agent.scopes.length}</span>
+                              <span>yetki</span>
+                              <span>·</span>
+                              {agent.expires_at ? (
+                                <>
+                                  <span>bitiş</span>
+                                  <span>{formatDate(agent.expires_at)}</span>
+                                </>
+                              ) : (
+                                <span>süresiz</span>
+                              )}
+                            </>
+                          )}
+                        </p>
+                        <p className="flex flex-wrap items-center gap-1 text-[0.66rem] text-muted-2">
+                          <span>Fiyat aralığı:</span>
+                          <span>{priceLabel(agent.price_floor)}</span>
+                          <span>–</span>
+                          <span>{priceLabel(agent.price_ceiling)}</span>
+                        </p>
+                      </div>
+                      {!agent.revoked && (
+                        <button
+                          type="button"
+                          onClick={() => revoke(agent.id)}
+                          disabled={busy}
+                          className="shrink-0 rounded-lg border border-danger/40 bg-danger/10 px-2 py-1 text-[0.68rem] font-semibold text-danger hover:bg-danger/20"
+                        >
+                          Durdur
+                        </button>
+                      )}
+                    </div>
+                    {agent.last_used_at && (
+                      <p className="mt-1 flex items-center gap-1 text-[0.64rem] text-muted-2">
+                        <ClockIcon width={11} height={11} /> <span>Son kullanım</span>{" "}
+                        {formatDate(agent.last_used_at)}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Günlük */}
+          {audit.length > 0 && (
+            <div className="mt-4">
+              <p className="text-[0.7rem] font-semibold uppercase tracking-wider text-muted-2">
+                Yapay zekâ günlüğü
+              </p>
+              <div className="mt-1.5 divide-y divide-line-soft overflow-hidden rounded-xl border border-line-soft">
+                {audit.map((row) => (
+                  <div key={row.id} className="flex items-start justify-between gap-2 px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-[0.74rem] font-semibold">
+                        <span>{ACTION_TR[row.action] ?? row.action}</span>
+                        {row.undone && (
+                          <span className="ml-1 text-[0.64rem] text-muted-2">(geri alındı)</span>
+                        )}
+                      </p>
+                      <p className="truncate text-[0.66rem] text-muted-2">
+                        {row.action === "update_price" && row.old_value && row.new_value ? (
+                          <>
+                            {priceLabel(Number(row.old_value.price))} →{" "}
+                            {priceLabel(Number(row.new_value.price))}
+                          </>
+                        ) : (
+                          row.result ?? row.agent ?? ""
+                        )}
+                      </p>
+                      <p className="text-[0.62rem] text-muted-2">{formatDate(row.created_at)}</p>
+                    </div>
+                    {row.undoable && (
+                      <button
+                        type="button"
+                        onClick={() => undo(row.id)}
+                        disabled={busy}
+                        className="shrink-0 rounded-lg border border-line px-2 py-1 text-[0.66rem] font-semibold text-muted hover:text-text"
+                      >
+                        Geri al
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {agents.length === 0 && !open && (
+            <p className="mt-3 flex items-start gap-1.5 text-[0.7rem] leading-relaxed text-muted-2">
+              <SparkIcon width={13} height={13} className="mt-0.5 shrink-0" />
+              Henüz anahtar yok. Oluşturduğunda yapay zekâ yalnızca seçtiğin işleri yapabilir; ilan
+              silme, para işlemi ve şifre değiştirme yetkisi hiçbir zaman verilmez.
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
