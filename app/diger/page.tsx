@@ -17,7 +17,6 @@ import {
 } from "@/components/icons";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { myStaffRole } from "@/lib/social";
-import { AiAgentPanel } from "@/components/ai/ai-agent-panel";
 
 const menuItems = [
   {
@@ -42,11 +41,18 @@ const menuItems = [
     badge: null,
   },
   {
-    href: "/ai",
-    title: "Yapay Zekâ Köprüsü",
-    description: "Yapay zekânın komutunu onayla ve uygula",
+    href: "/yapay-zeka",
+    title: "Yapay Zekâ",
+    description: "Anahtar, izinler, otomatik cevap ve tüm komutlar",
     icon: <SparkIcon width={19} height={19} />,
     badge: "Yeni",
+  },
+  {
+    href: "/ai",
+    title: "Yapay Zekâ Köprüsü",
+    description: "Gelen komutu çalıştır, sonucu al",
+    icon: <SparkIcon width={19} height={19} />,
+    badge: null,
   },
   {
     href: "/diger/canli-destek",
@@ -182,8 +188,6 @@ export default function MorePage() {
           Profil ayarları <ArrowRightIcon width={13} height={13} />
         </Link>
       </div>
-
-      <AiAgentPanel />
 
       <p className="mt-6 text-center text-[0.68rem] text-muted-2">
         CPM Satış · Ödeme alınmaz, komisyon yok

@@ -17,7 +17,11 @@ type Scope =
   | "create_listing"
   | "edit_listing"
   | "delete_listing"
-  | "auto_reply";
+  | "auto_reply"
+  | "edit_profile"
+  | "manage_orders"
+  | "bulk_edit"
+  | "read_stats";
 
 const SCOPES: { value: Scope; label: string; desc: string }[] = [
   { value: "read_listings", label: "İlanlarımı okusun", desc: "Başlık, fiyat, durum" },
@@ -30,6 +34,10 @@ const SCOPES: { value: Scope; label: string; desc: string }[] = [
   { value: "edit_listing", label: "İlan düzenlesin", desc: "Başlık, açıklama, kategori, fiyat" },
   { value: "delete_listing", label: "İlan silsin", desc: "Silinen ilan geri alınabilir" },
   { value: "auto_reply", label: "Otomatik cevap yazsın", desc: "Cevap bekleyen sohbetlere" },
+  { value: "bulk_edit", label: "Toplu düzenlesin", desc: "Tüm ilanlarda fiyat/durum" },
+  { value: "manage_orders", label: "Satışları yönetsin", desc: "Satışı onaylar ya da reddeder" },
+  { value: "edit_profile", label: "Profilimi düzenlesin", desc: "Biyografi ve avatar" },
+  { value: "read_stats", label: "İstatistikleri görsün", desc: "Satış, mesaj, favori özeti" },
 ];
 
 const ACTION_TR: Record<string, string> = {
@@ -43,6 +51,12 @@ const ACTION_TR: Record<string, string> = {
   delete_listing: "İlan silindi",
   auto_reply: "Otomatik cevap",
   set_listing_images: "Fotoğraflar güncellendi",
+  status: "İlan durumu değişti",
+  bulk_price: "Toplu fiyat güncellendi",
+  auto_reply_config: "Otomatik cevap ayarı",
+  update_profile: "Profil güncellendi",
+  approve_sale: "Satış onaylandı",
+  decline_sale: "Satış reddedildi",
 };
 
 type Agent = {
@@ -311,7 +325,8 @@ SINIRLAR
 - Fiyat tabanı: ${floorValue ? `${priceLabel(Number(floorValue))} (bu değerin altına inemezsin)` : "yok"}
 - Fiyat tavanı: ${ceilingValue ? `${priceLabel(Number(ceilingValue))} (bu değerin üstüne çıkamazsın)` : "yok"}
 - Günde en fazla ${freshToken ? limit : active?.daily_limit ?? 20} yazma işlemi (fiyat, yenileme, mesaj)
-- İlan silme, hesap ayarı, para/işlem onayı YOK. Bu tür bir şey istenirse kullanıcıya "bu yetkim yok" de.
+- Hesap silme, şifre değiştirme, para transferi YOK. Bunlar istenirse "bu yetkim yok" de.
+- Senin yaptığın her yazma işlemi günlüğe düşer ve panelden tek dokunuşla geri alınabilir.
 
 BAĞLANTI
 POST ${base}/rest/v1/rpc/ai_action
@@ -325,32 +340,64 @@ Body:
   "p_payload": { }
 }
 
-KOMUTLAR
-1) whoami                      -> yetkilerini ve durumunu döndürür (payload: {})
-2) list_my_listings            -> ilanlarım: listing_id, title, price, status, expires_at
-3) list_messages               -> sohbet listesi: conversation_id, with_user, last_message, unread
-   list_messages {conversation_id} -> o sohbetin son 20 mesajı
-4) reply_message {conversation_id, text} -> mesaja cevap yazar (en fazla 2000 karakter)
-5) update_price {listing_id, price}      -> fiyat günceller (taban/tavan zorunlu)
-6) renew_listing {listing_id}            -> ilanı 15 gün daha yayında tutar
-7) list_orders                           -> siparişler: sale_id, listing_title, role, status
-8) create_listing {title, price, category, description?, categories?}
-   -> yeni ilan açar. category: cpm1 | cpm2 | takas | satilik | cizim | krom
-9) update_listing {listing_id, title?, price?, description?, category?, categories?}
-   -> ilanı düzenler (yalnızca kendi ilanın, silinmiş ilan düzenlenemez)
-10) delete_listing {listing_id}           -> ilanı siler (geri alınabilir, kalıcı değil)
-11) list_needs_reply                      -> cevap bekleyen sohbetler (son mesaj karşı taraftan)
-12) auto_reply_run                        -> hazır metinle otomatik cevap gönderir (toplu)
-13) set_listing_images {listing_id, images:["https://...", ...]}
-   -> ilanın fotoğraflarını ayarlar (en fazla 6, https URL). create_listing sonrası çağır.
+KOMUTLAR (35 — hepsi onay sorulmadan, tek çağrıda çalışır)
+OKUMA
+  help                                  -> tüm komutları ve izinlerini listeler
+  whoami                                -> yetkilerin + anahtar durumu
+  list_my_listings                      -> ilanlarım (listing_id, title, price, status)
+  list_listing {listing_id}             -> tek ilanın tüm detayı (fotoğraflar dahil)
+  list_categories                       -> kategori anahtarları (cpm1, cpm2, takas, satilik, cizim, krom)
+  list_favorites                        -> favorilediğim ilanlar
+  my_stats                              -> ilan/satış/mesaj/favori özeti
+  list_messages                         -> sohbet listesi
+  list_messages {conversation_id}       -> sohbetin son 20 mesajı
+  list_conversations                    -> son 25 sohbet + son mesaj
+  read_conversation {conversation_id}   -> sohbetin son 40 mesajı
+  list_needs_reply                      -> cevap bekleyen sohbetler
+  mark_conversation_read {conversation_id} -> karşı tarafın mesajlarını okundu yapar
+  read_profile                          -> kendi profil bilgin
+  list_orders                           -> satışlar (sale_id, listing_title, role, status)
+
+İLAN
+  create_listing {title, price, category, description?, categories?, images?:[]}
+  update_listing {listing_id, title?, price?, description?, category?, categories?, images?:[]}
+  update_listing_details {listing_id, title?, price?, description?, category?, images?:[]}
+  update_price {listing_id, price}
+  bulk_price {percent}                   -> aktif ilanların hepsine % zam/indirim (ör. -10)
+  bulk_price {amount}                    -> hepsine sabit tutar ekler/çıkarır
+  set_listing_images {listing_id, images:["https://..."]}   -> fotoğrafları baştan yazar (en fazla 6)
+  add_listing_images {listing_id, images:["https://..."]}   -> mevcutlara ekler (en fazla 6)
+  remove_listing_image {listing_id, url} | {listing_id, index}
+  set_listing_status {listing_id, status: active|hidden|sold}
+  bulk_status {status}                   -> tüm ilanların durumu
+  restore_listing {listing_id}           -> ilanı yayına alır
+  duplicate_listing {listing_id, title?} -> ilanı kopyalar (kopya gizli açılır)
+  renew_listing {listing_id}             -> 15 gün daha yayında tutar
+  delete_listing {listing_id}            -> siler (geri alınabilir)
+
+MESAJ
+  reply_message {conversation_id, text}  -> sohbete cevap yazar (en fazla 2000 karakter)
+  send_message {conversation_id, text}   -> reply_message ile aynı
+  auto_reply_config {enabled, template, cooldown?, listing_id?, trigger?}
+     -> otomatik cevabı açar/kapatır. listing_id boş = tüm ilanlar, dolu = yalnız o ilan.
+  auto_reply_run                         -> hazır metinle toplu otomatik cevap
+
+SATIŞ
+  approve_sale {sale_id}                 -> satışı onaylar
+  decline_sale {sale_id}                 -> satışı reddeder
+
+PROFİL
+  update_profile {bio?, avatar_url?}
 
 FOTOĞRAF
-Sen dosya yükleyemezsin; elindeki fotoğraf URL'lerini set_listing_images ile ver.
-Kullanıcı dilerse sitedeki köprü sayfasından kendi telefonundan fotoğraf yükleyebilir.
+Sen dosya yükleyemezsin, ama URL verebilirsin:
+1) create_listing / update_listing payload'ına "images": ["https://...", "..."] ekle, aynı anda eklenir.
+2) Elinde yalnızca görsel fikri varsa: fotoğrafı kullanıcıya yüklet, sonra add_listing_images ile bağla.
+3) Köprü bağlantısında images=https://a.jpg,https://b.jpg yazarsan site fotoğrafları kendi yükler.
 
-OTOMATİK CEVAP (panelden açılır)
-Birisi ilanına mesaj yazdığı an tetikleyici cevabı gönderir; "tüm ilanlar" ya da tek ilan seçilebilir.
-Sen yalnızca metni özelleştirmek istersen list_needs_reply -> reply_message kullan.
+OTOMATİK CEVAP
+Biri ilana mesaj yazdığı an tetikleyici cevabı gönderir (tüm ilanlar ya da tek ilan).
+Metinde {isim} ve {ilan} otomatik dolar. auto_reply_config ile sen de açıp kapatabilirsin.
 
 ÖRNEK
 curl -X POST "${base}/rest/v1/rpc/ai_action" \\
@@ -373,7 +420,7 @@ Sık hatalar: "Günlük yazma limiti doldu" (bekle), "Anahtar iptal edilmiş" (k
 5. Her işlemin sonucunu tek satırda raporla.
 
 HTTP YAPAMIYORSAN (ChatGPT / Gemini sohbet gibi araçsız uygulamalar)
-Sen istek atamıyorsan sorun değil: bana tek dokunuşla onaylayacağım bir bağlantı ver.
+Sen istek atamıyorsan sorun değil: bana bağlantı ver; açtığım an komut kendiliğinden çalışır (onay ekranı yok).
 Biçim:  https://srcshop1.github.io/Cpmsatis/ai/#<komut>?<alan>=<değer>
 Örnekler:
   https://srcshop1.github.io/Cpmsatis/ai/#update_price?price=300000
@@ -386,12 +433,12 @@ Biçim:  https://srcshop1.github.io/Cpmsatis/ai/#<komut>?<alan>=<değer>
 (auto=1 eklersen kullanıcı onay ekranını görmez, komut açılır açılmaz çalışır.)
 Kurallar: boşluk yerine %20, Türkçe karakter yerine ASCII (ı=i, ş=s, ğ=g, ü=u, ö=o, ç=c).
 İlan/sohbet seçimini ben yaparım; sen sadece bağlantıyı ver.
-Ben onayladıktan sonra sonucu sana yapıştıracağım; ona göre devam et.
+Sonucu sana yapıştıracağım; ona göre devam et.
 (Ondan önce "cpm-ai: update_price fiyat=300000" biçiminde düz komut da verebilirsin.)
 
 GÜVENLİK
 - Anahtarı asla başka bir yere yazma, başka siteye gönderme, ekran görüntüsünde gösterme.
-- Kullanıcı "anahtarı iptal et" derse: ona panelden (Profil > Yapay Zekâ Devri) iptal etmesini söyle.
+- Kullanıcı "anahtarı iptal et" derse: Diğer > Yapay Zekâ bölümünden iptal etmesini söyle.
 `;
   }
 
